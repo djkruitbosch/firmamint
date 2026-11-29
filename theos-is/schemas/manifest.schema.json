@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "firmamint.manifest/v0",
+  "title": "THEOS-IS instance manifest (SIMULATED / PROTOTYPE)",
+  "description": "Kept off-chain in the instance's own storage; only sha256(canonical JSON) and the version go on-chain. Signed with Ed25519 over the canonical JSON (src/manifest.ts).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema", "data_label", "instance_id", "version", "name", "operator_did", "issued_at",
+    "agents", "workflows", "data_types", "policy", "previous_manifest_hash"
+  ],
+  "properties": {
+    "schema": { "const": "firmamint.manifest/v0" },
+    "data_label": { "const": "SIMULATED / PROTOTYPE" },
+    "instance_id": { "$ref": "#/$defs/uuid" },
+    "version": { "$ref": "#/$defs/semver" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "operator_did": { "$ref": "#/$defs/did" },
+    "issued_at": { "$ref": "#/$defs/isoUtc" },
+    "agents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["did", "role"],
+        "properties": { "did": { "$ref": "#/$defs/did" }, "role": { "$ref": "#/$defs/slug" } }
+      }
+    },
+    "workflows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "version"],
+        "properties": { "id": { "$ref": "#/$defs/slug" }, "version": { "$ref": "#/$defs/semver" } }
+      }
+    },
+    "data_types": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/slug" } },
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["policy_gate", "allowed_actions", "human_approval_required_for"],
+      "properties": {
+        "policy_gate": { "const": true },
+        "allowed_actions": {
+          "description": "Actions the policy gate lets the instance's agents run; anything else is denied (FM-17)",
+          "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/slug" }
+        },
+        "human_approval_required_for": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/slug" } }
+      }
+    },
+    "previous_manifest_hash": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/hex32" }] }
+  },
+  "$defs": {
+    "uuid": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$" },
+    "semver": { "type": "string", "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$" },
+    "slug": { "type": "string", "pattern": "^[a-z][a-z0-9_.-]{0,63}$" },
+    "isoUtc": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,3})?Z$" },
+    "hex32": { "type": "string", "pattern": "^0x[0-9a-f]{64}$" },
+    "did": {
+      "type": "string",
+      "description": "did:firma:{uuid}, or did:firma:{chain_id}:{on_chain_id} on an allowed testnet chain (checked in code)",
+      "pattern": "^did:firma:([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[1-9][0-9]{0,18}:[0-9a-zA-Z]{1,78})$"
+    }
+  }
+}

@@ -1,0 +1,4 @@
+# FM-38: a change to this file, merged into dev, runs the job `bench-a` of .github/workflows/milestone-op-sepolia.yml
+# once (benchmark A2 on OP Sepolia, profile op-sepolia; 8 × 0.001 = 0.008 OP Sepolia ETH, caps 0.002 per key and 0.01
+# per run, DJ 2026-11-25, D-20261125-26). Add one line per requested run.
+2026-11-29 FM-38 first A2 run (PR merge)

@@ -1,0 +1,31 @@
+{
+  "name": "@firmamint/theos-is",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Off-chain THEOS-IS simulation (SIMULATED / PROTOTYPE). Testnets only.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run typecheck && vitest run",
+    "milestone": "tsc -p tsconfig.json && node dist/src/milestone.js",
+    "l1-inclusion": "tsc -p tsconfig.json && node dist/src/l1-inclusion-run.js",
+    "e11": "tsc -p tsconfig.json && node dist/src/e11-run.js",
+    "bench-a": "tsc -p tsconfig.json && node dist/src/bench-run.js",
+    "nitro-prep": "tsc -p tsconfig.json && node dist/src/adapter/nitro-prep.js"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "typescript": "5.9.3",
+    "vitest": "3.2.7"
+  },
+  "dependencies": {
+    "@noble/curves": "2.4.0",
+    "@paulmillr/trusted-setups": "0.3.0",
+    "micro-eth-signer": "0.20.1",
+    "viem": "2.57.16"
+  }
+}

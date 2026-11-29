@@ -1,0 +1,12 @@
+{
+  "_note": "Testnets only. scripts/check_networks.py fails on any chain id not in its allow-list (CLAUDE.md hard limits). benchmarkOnly entries: workstream A, local devnets only, never a deploy target (FM-40, DJ 2026-11-28, pm/orders/2026-11-29-QA1-QA2.md).",
+  "networks": {
+    "anvil": { "chainId": 31337, "rpc": "http://127.0.0.1:8545" },
+    "devnet-l1": { "chainId": 3151908, "rpc": "local: bash devnet/up.sh prints it" },
+    "devnet-l2": { "chainId": 2151908, "rpc": "local: bash devnet/up.sh prints it" },
+    "op-sepolia": { "chainId": 11155420, "rpc": "https://sepolia.optimism.io" },
+    "nitro-local-l1": { "chainId": 1337, "rpc": "local: devnet/nitro-*.sh prints it (FM-41)", "benchmarkOnly": true },
+    "nitro-local-l2": { "chainId": 412346, "rpc": "local: devnet/nitro-*.sh prints it (FM-41)", "benchmarkOnly": true },
+    "avalanche-local-l1": { "chainId": 7311020, "rpc": "local: devnet/avalanche-*.sh prints it (FM-42)", "benchmarkOnly": true }
+  }
+}

@@ -1,0 +1,73 @@
+name: deploy-testnet
+# FM-5 (b): after a merge into dev that changes the contracts, deploy InstanceRegistry + AuditAnchor to OP Sepolia
+# (chain 11155420) ONLY, and fail closed on any other chain id (deploy/testnet.sh and Deploy.s.sol both check).
+# Testnet only, no value, SIMULATED / PROTOTYPE. The testnet-only deployer key comes from the GitHub environment
+# `testnet` (deployment branch dev only), secret FM_TESTNET_DEPLOYER_KEY, copied there from Bitwarden
+# `firmamint-testnet-deployer`; it is used through an env var only and never printed. No workflow_dispatch: agents
+# never dispatch a deploy (CLAUDE.md). The addresses go to the job summary and the artifact `op-sepolia`; a dev PR
+# records them in deploy/op-sepolia.json (nobody pushes to dev directly).
+# FM-28: after the deploy (or its "unchanged" skip), deploy/verify.sh verifies the pair on Sourcify and Blockscout, and
+# on Etherscan only if the optional environment secret FM_ETHERSCAN_API_KEY is set (FM-29). A failed verification is a
+# warning in the summary, never a failed deploy. No other secret is used by that step.
+on:
+  push:
+    branches: [dev]
+    paths:
+      - "contracts/src/**"
+      - "contracts/script/**"
+      - "contracts/foundry.toml"
+      - "deploy/testnet.sh"
+      - "deploy/verify.sh"
+      - ".github/workflows/deploy-testnet.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-testnet
+  cancel-in-progress: false
+
+jobs:
+  op-sepolia:
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: testnet
+    env:
+      FM_CHAIN_ID: "11155420" # OP Sepolia; the only deploy target
+      FM_DEPLOYER: "0xF986CFeF3Df780E7aE81DEFD6C355AB7814B7A5f" # public testnet-only deployer (FM-5, ticket)
+      FM_RPC: ${{ secrets.FM_RPC_OP_SEPOLIA || 'https://sepolia.optimism.io' }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: recursive }
+      - uses: foundry-rs/foundry-toolchain@v1
+        with: { version: v1.7.1 } # bump together with scripts/install-foundry.sh
+      - name: Allow-list check
+        run: python3 scripts/check_networks.py
+      - name: Build and test
+        working-directory: contracts
+        run: |
+          forge build
+          forge test --jobs 2
+      - name: Deploy to OP Sepolia
+        env:
+          FM_DEPLOYER_KEY: ${{ secrets.FM_TESTNET_DEPLOYER_KEY }}
+        run: bash deploy/testnet.sh
+      - name: Verify on Sourcify, Blockscout (and Etherscan if its key exists)
+        continue-on-error: true # a failed verification never fails the deploy (FM-28)
+        env:
+          FM_ETHERSCAN_KEY: ${{ secrets.FM_ETHERSCAN_API_KEY }} # optional; empty = "skipped (no key)"
+        run: bash deploy/verify.sh
+      - name: Summary
+        run: |
+          {
+            echo "### OP Sepolia deploy (SIMULATED / PROTOTYPE, testnet only)"
+            echo '```json'
+            cat deploy/op-sepolia.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: op-sepolia
+          path: deploy/op-sepolia.json
+          retention-days: 90

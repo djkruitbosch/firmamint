@@ -1,0 +1,49 @@
+# Firmamint local OP Stack devnet (FM-5). SIMULATED / PROTOTYPE, testnet only, no value.
+# kurtosis optimism-package 1.4.0 (pinned in devnet/env.sh). One L1 (geth + lighthouse, chain 3151908) and one L2
+# (op-geth + op-node, chain 2151908). Both chain ids are on the allow-list in scripts/check_networks.py.
+# Every client image is pinned (no :latest / :unstable), matched to the package's era (op-node v1.13.4, mid 2025):
+#   L1 geth v1.15.11 (still has --allow-insecure-unlock, which ethereum-package's geth launcher passes),
+#   L1 lighthouse v7.0.1 (official sigp image; it has no minimal-spec build, so the L1 uses the mainnet preset),
+#   L2 op-geth v1.101503.4 (the Isthmus release paired with op-node v1.13.x).
+# Bump them together, and only with a green `op-devnet` check.
+# Kept small on purpose: no blockscout, no tx fuzzer, no challengers, no supervisor, no conductor.
+optimism_package:
+  chains:
+    firmamint:
+      participants:
+        node0:
+          el:
+            type: op-geth
+            image: "us-docker.pkg.dev/oplabs-tools-artifacts/images/op-geth:v1.101503.4"
+          cl:
+            type: op-node
+      network_params:
+        network: "kurtosis"
+        network_id: "2151908"
+        seconds_per_slot: 2
+        fund_dev_accounts: true
+  global_log_level: "info"
+  persistent: false
+ethereum_package:
+  participants:
+    - el_type: geth
+      el_image: "ethereum/client-go:v1.15.11"
+      cl_type: lighthouse
+      cl_image: "sigp/lighthouse:v7.0.1"
+  network_params:
+    preset: mainnet
+    seconds_per_slot: 6
+    network_id: "3151908"
+    genesis_delay: 5
+    # op-deployer needs the deterministic CREATE2 deployer on the L1 ("deterministic deployer is not deployed on this
+    # chain"). Preloaded in the local L1 genesis, as in the optimism-package 1.4.0 README. The code is the standard
+    # deployer runtime code (same bytes Anvil preloads at this address); no balance, no value.
+    additional_preloaded_contracts: |
+      {
+        "0x4e59b44847b379578588920cA78FbF26c0B4956C": {
+          "balance": "0ETH",
+          "code": "0x7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe03601600081602082378035828234f58015156039578182fd5b8082525050506014600cf3",
+          "storage": {},
+          "nonce": "1"
+        }
+      }

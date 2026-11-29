@@ -1,0 +1,39 @@
+# djkruitbosch/firmamint-auto. No secret ever goes into git: secrets live in Bitwarden (project Firma).
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*token*
+*secret*
+*secrets*
+*credential*
+*mnemonic*
+*.keychain
+keystore/
+# The secrets helper holds no secret (it reads them from Bitwarden at run time).
+!pm/pm_secrets.py
+# Foundry
+contracts/out/
+contracts/cache/
+contracts/broadcast/*/31337/
+contracts/broadcast/*/2151908/
+contracts/broadcast/*/412346/
+contracts/broadcast/*/11155420/
+# Node
+node_modules/
+theos-is/dist/
+# Local devnet data
+devnet/.data/
+# Local and cloud scratch
+.DS_Store
+__pycache__/
+*.pyc
+.work-*/
+.review-work/
+# FM-21 export bundles hold SIMULATED test keys: never committed.
+*.firmamint-export.json
+screens/bugs/
+*.out
+.claude/settings.local.json

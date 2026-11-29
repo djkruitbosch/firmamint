@@ -1,0 +1,161 @@
+name: devnet
+# FM-5 (a): start the local OP Stack devnet (kurtosis optimism-package, L1 3151908 + L2 2151908) inside the runner,
+# deploy the FM-4 contracts to its L2, run the SIMULATED smoke test, then (FM-23) the milestone "two instances, one
+# exit" with EvmAdapter on the L2 (steps 1-5, E3 through an RPC gate, E10 against LocalAdapter), then (FM-35) E11:
+# an anchor tx the sequencer ignores goes in as a deposit through the devnet L1, then (FM-37) benchmark A1: the
+# OP Stack baseline (docs/benchmark-a.md: steady 1/5/20 op/s, faults F1/F2/F3; raw CSV + summary as an artifact; only when the bench files change), and stop it.
+# Everything stays inside this runner: no secrets, no public network (no OP Sepolia), no value. Runs only when the
+# devnet, the contracts or the THEOS-IS simulation change (CI minutes).
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - "devnet/**"
+      - "contracts/src/**"
+      - "contracts/script/**"
+      - "deploy/devnet.json"
+      - "theos-is/src/**"
+      - "theos-is/package.json"
+      - "theos-is/package-lock.json"
+      - ".github/workflows/devnet.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: devnet-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  op-devnet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120 # FM-37: benchmark A1 adds up to 90 min (C4 finality waits, capped); A1 runs only when the bench changes
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: recursive, fetch-depth: 2 } # depth 2: HEAD^1 = the PR's base, for the bench filter below
+      - name: Bench files changed? (FM-37, CI minutes; A1 runs only then)
+        id: bench
+        run: |
+          changed="$(git diff --name-only HEAD^1 HEAD)"
+          echo "$changed" | sed 's/^/  /'
+          if echo "$changed" | grep -Eq '^(devnet/bench-[^/]*\.sh|theos-is/src/bench/.*|theos-is/src/bench-run\.ts|theos-is/src/adapter/op-clocks\.ts|theos-is/src/adapter/rpc-gate\.ts|\.github/workflows/devnet\.yml)$'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"; echo "bench files changed: A1 runs"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"; echo "no bench files changed: A1 skipped"
+          fi
+      - uses: foundry-rs/foundry-toolchain@v1
+        with: { version: v1.7.1 } # bump together with scripts/install-foundry.sh
+      - name: Start devnet (prints chain ids)
+        run: bash devnet/up.sh
+      - name: Deploy contracts and smoke test on the L2
+        run: bash devnet/deploy.sh
+      - name: Addresses match deploy/devnet.json
+        run: git diff --exit-code deploy/devnet.json
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Install theos-is
+        working-directory: theos-is
+        run: npm ci --no-audit --no-fund
+      - name: Milestone on the L2 (steps 1-5, E3, E10; summary on the run page)
+        env:
+          NODE_OPTIONS: --max-old-space-size=2048
+        run: bash devnet/milestone.sh
+      - name: E11 forced inclusion through L1 (FM-35; summary on the run page)
+        if: ${{ !cancelled() }}
+        env:
+          NODE_OPTIONS: --max-old-space-size=2048
+        run: bash devnet/forced-inclusion.sh
+      - name: Benchmark A1, OP Stack baseline and faults F1-F3 (FM-37; summary on the run page)
+        if: ${{ !cancelled() && steps.bench.outputs.run == 'true' }}
+        timeout-minutes: 90 # FM-37: worst case with every settle cap hit is ~85 min (docs/benchmark-a.md §6.4)
+        env:
+          NODE_OPTIONS: --max-old-space-size=2048
+          FM_COMMIT: ${{ github.event.pull_request.head.sha }}
+        run: bash devnet/bench-a.sh
+      - name: Upload benchmark A1 raw CSV and summary (artifact bench-a-devnet)
+        if: ${{ !cancelled() && steps.bench.outputs.run == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-a-devnet
+          path: |
+            theos-is/.work-bench-a/raw.csv
+            theos-is/.work-bench-a/faults.jsonl
+            theos-is/.work-bench-a/summary.md
+            theos-is/.work-bench-a/summary.json
+          if-no-files-found: warn
+          include-hidden-files: true
+          retention-days: 30
+      - name: Stop devnet
+        if: always()
+        run: bash devnet/down.sh
+
+  # FM-41 part 3, benchmark A3 (docs/benchmark-a.md §8): the same harness on a local Arbitrum Nitro testnode (Rollup
+  # mode with Ethereum DA, L1 1337 / L2 412346, benchmarking only: the workstream A exception, FM-40). Everything stays
+  # inside this runner: the testnode's own dev keys, devnet ETH, no public network, no secrets. Runs only when its
+  # files change (CI minutes); a docs-only change never starts it (docs/ is not in `paths` above).
+  arbitrum-local:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150 # free disk (~5 min) + testnode init (~15 min) + the A3 step (105 min cap, below)
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: recursive, fetch-depth: 2 } # depth 2: HEAD^1 = the PR's base, for the filter below
+      - name: A3 files changed? (FM-41, CI minutes; A3 runs only then)
+        id: bench
+        run: |
+          changed="$(git diff --name-only HEAD^1 HEAD)"
+          echo "$changed" | sed 's/^/  /'
+          if echo "$changed" | grep -Eq '^(devnet/nitro-[^/]*\.sh|theos-is/src/adapter/(nitro-prep|nitro-f1b|arbitrum-clocks)\.ts|theos-is/src/bench/.*|theos-is/src/bench-run\.ts|theos-is/src/adapter/op-clocks\.ts|theos-is/src/adapter/rpc-gate\.ts|\.github/workflows/devnet\.yml)$'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"; echo "A3 files changed: A3 runs"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"; echo "no A3 files changed: A3 skipped"
+          fi
+      - uses: foundry-rs/foundry-toolchain@v1
+        if: ${{ steps.bench.outputs.run == 'true' }}
+        with: { version: v1.7.1 } # bump together with scripts/install-foundry.sh
+      - uses: actions/setup-node@v4
+        if: ${{ steps.bench.outputs.run == 'true' }}
+        with: { node-version: 22 }
+      - name: Install theos-is
+        if: ${{ steps.bench.outputs.run == 'true' }}
+        working-directory: theos-is
+        run: npm ci --no-audit --no-fund
+      - name: Free disk for the testnode images (FM-41 review; the first run ran out of space)
+        if: ${{ steps.bench.outputs.run == 'true' }}
+        run: |
+          echo "disk before:"; df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+          sudo docker image prune -af >/dev/null
+          echo "disk after cleanup:"; df -h /
+      - name: Start the Nitro testnode (pinned commit; prints chain ids and image tags)
+        id: up
+        if: ${{ steps.bench.outputs.run == 'true' }}
+        run: |
+          bash devnet/nitro-up.sh
+          echo "disk after the testnode init:"; df -h /
+      - name: Benchmark A3, Arbitrum testnode and faults F1-F3 (FM-41; summary on the run page)
+        if: ${{ !cancelled() && steps.bench.outputs.run == 'true' && steps.up.outcome == 'success' }}
+        # bench-a `timeout 5220` s (A1's caps, §6.4) + the F1b check (600 s) + contracts build and prep: 105 min, so
+        # nitro-bench.sh always gets to write the job summary before the step is cut.
+        timeout-minutes: 105
+        env:
+          NODE_OPTIONS: --max-old-space-size=2048
+          FM_COMMIT: ${{ github.event.pull_request.head.sha }}
+        run: bash devnet/nitro-bench.sh
+      - name: Upload benchmark A3 raw CSV and summary (artifact bench-a-arbitrum-local)
+        if: ${{ !cancelled() && steps.bench.outputs.run == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-a-arbitrum-local
+          path: |
+            theos-is/.work-bench-a/raw.csv
+            theos-is/.work-bench-a/faults.jsonl
+            theos-is/.work-bench-a/summary.md
+            theos-is/.work-bench-a/summary.json
+            theos-is/.work-bench-a/fundings.json
+            theos-is/.work-bench-a/f1b.json
+          if-no-files-found: warn
+          include-hidden-files: true
+          retention-days: 30
+      - name: Stop the Nitro testnode
+        if: always()
+        run: bash devnet/nitro-down.sh

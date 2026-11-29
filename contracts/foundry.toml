@@ -1,0 +1,19 @@
+# Firmamint contracts (Foundry). Testnets only (CLAUDE.md hard limits).
+# No private keys here, ever. RPC endpoints: only the allow-listed testnets (scripts/check_networks.py).
+[profile.default]
+src = "src"
+test = "test"
+out = "out"
+libs = ["lib"]
+solc_version = "0.8.28"
+evm_version = "cancun"
+optimizer = true
+optimizer_runs = 200
+remappings = ["forge-std/=lib/forge-std/src/"]
+
+[rpc_endpoints]
+anvil = "http://127.0.0.1:8545"
+op_sepolia = "https://sepolia.optimism.io"
+
+[fmt]
+line_length = 120

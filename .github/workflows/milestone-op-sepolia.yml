@@ -1,0 +1,134 @@
+name: milestone-op-sepolia
+# FM-24: after a merge into dev that changes the run script or its run request, run the milestone
+# "two instances, one exit" on OP Sepolia (11155420) ONLY, against the FM-5 contracts in deploy/op-sepolia.json
+# (deploy/milestone-op-sepolia.sh fails closed on any other chain id). Testnet only, no value, SIMULATED / PROTOTYPE.
+# The fresh throwaway keys live in the run's memory only; each gets 0.001 OP Sepolia ETH from the testnet-only
+# deployer (FM_TESTNET_DEPLOYER_KEY in the GitHub environment `testnet`, deployment branch dev only), and the funder
+# refuses more than 0.002 per key or 0.01 per run before it signs (DJ 2026-11-25, D-20261125-26). The key is used
+# through an env var in one step only and never printed. No workflow_dispatch: agents never dispatch a run (CLAUDE.md);
+# a new run is requested by a PR that changes deploy/milestone-op-sepolia.run. The results (ids, hashes, addresses,
+# tx links) go to the job summary and the artifact `milestone-op-sepolia`; a reviewer PR records them in
+# docs/exit-criteria.md.
+# FM-38 (benchmark A step A2): the job `bench-a` runs the FM-37 harness once on OP Sepolia (profile op-sepolia, L1
+# Sepolia 11155111, FM-36 sample: 1 op/s, 100 per class, no faults) when a merge changes deploy/bench-a-op-sepolia.run
+# or its script. Each job runs only when its own request changed (job `changes`), so a bench request does not also run
+# the milestone and the other way round. A change to this workflow file alone starts the workflow but requests no run:
+# both jobs are skipped (FM-38 review). Same caps, same key handling; artifact `bench-a-op-sepolia`.
+on:
+  push:
+    branches: [dev]
+    paths:
+      - "deploy/milestone-op-sepolia.sh"
+      - "deploy/milestone-op-sepolia.run"
+      - ".github/workflows/milestone-op-sepolia.yml"
+      - "deploy/bench-a-op-sepolia.sh"
+      - "deploy/bench-a-op-sepolia.run"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: milestone-op-sepolia
+  cancel-in-progress: false
+
+jobs:
+  changes:
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      milestone: ${{ steps.f.outputs.milestone }}
+      bench: ${{ steps.f.outputs.bench }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 2 } # HEAD^1 = dev before the (squash) merge
+      - id: f
+        # Only HEAD^1..HEAD is diffed: right for the reviewer's squash merges (one commit per merge). A push with
+        # several commits would miss the earlier ones; dev takes squash merges only.
+        run: |
+          changed="$(git diff --name-only HEAD^1 HEAD)"
+          echo "$changed" | sed 's/^/  /'
+          if echo "$changed" | grep -Eq '^deploy/milestone-op-sepolia\.(sh|run)$'; then
+            echo "milestone=true" >> "$GITHUB_OUTPUT"; echo "milestone requested"
+          fi
+          if echo "$changed" | grep -Eq '^deploy/bench-a-op-sepolia\.(sh|run)$'; then
+            echo "bench=true" >> "$GITHUB_OUTPUT"; echo "bench A2 requested"
+          fi
+
+  op-sepolia:
+    needs: changes
+    if: github.ref == 'refs/heads/dev' && needs.changes.outputs.milestone == 'true'
+    runs-on: ubuntu-latest
+    # FM-31 part 6: E5 publication waits for B's anchors to be safe on OP Sepolia (Sepolia batcher posts, at most
+    # 20 min) and scans ~350 Sepolia L1 blocks per batch: 40 -> 70 min.
+    timeout-minutes: 70
+    environment: testnet
+    env:
+      FM_RPC: ${{ secrets.FM_RPC_OP_SEPOLIA || 'https://sepolia.optimism.io' }}
+      # FM-31 part 6: E5 publication without op-node (pinned OP Sepolia rollup config, reads only): the Sepolia L1
+      # RPC (L1 headers, SystemConfig, batcher txs) and a keyless public Sepolia beacon API for the blobs.
+      FM_L1_RPC: ${{ secrets.FM_L1_RPC_SEPOLIA || 'https://ethereum-sepolia-rpc.publicnode.com' }}
+      FM_BEACON: https://ethereum-sepolia-beacon-api.publicnode.com
+      NODE_OPTIONS: --max-old-space-size=2048
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: recursive }
+      - uses: foundry-rs/foundry-toolchain@v1
+        with: { version: v1.7.1 } # bump together with scripts/install-foundry.sh
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - name: Allow-list check
+        run: python3 scripts/check_networks.py
+      - name: Install theos-is
+        working-directory: theos-is
+        run: npm ci
+      - name: Milestone on OP Sepolia
+        env:
+          FM_FUNDER_KEY: ${{ secrets.FM_TESTNET_DEPLOYER_KEY }}
+        run: bash deploy/milestone-op-sepolia.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: milestone-op-sepolia
+          path: theos-is/.work-milestone-results/
+          include-hidden-files: true
+          retention-days: 90
+
+  bench-a:
+    needs: [changes, op-sepolia]
+    # After the milestone job if both were requested (one funder, one nonce sequence); alone otherwise.
+    if: ${{ !cancelled() && github.ref == 'refs/heads/dev' && needs.changes.outputs.bench == 'true' }}
+    runs-on: ubuntu-latest
+    # Setup and funding ~4 min, 320 ops at 1 op/s ~6 min, then at most 45 min for C4 (Sepolia finality plus batching;
+    # docs/benchmark-a.md "A2 as run"). Step cap 70 min, job 80.
+    timeout-minutes: 80
+    environment: testnet
+    env:
+      FM_RPC: ${{ secrets.FM_RPC_OP_SEPOLIA || 'https://sepolia.optimism.io' }}
+      FM_L1_RPC: ${{ secrets.FM_L1_RPC_SEPOLIA || 'https://ethereum-sepolia-rpc.publicnode.com' }}
+      FM_BENCH_RPC_LABEL: ${{ secrets.FM_RPC_OP_SEPOLIA && 'op-sepolia-provider' || 'op-sepolia-public' }}
+      NODE_OPTIONS: --max-old-space-size=2048
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: recursive }
+      - uses: foundry-rs/foundry-toolchain@v1
+        with: { version: v1.7.1 } # bump together with scripts/install-foundry.sh
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - name: Allow-list check
+        run: python3 scripts/check_networks.py
+      - name: Install theos-is
+        working-directory: theos-is
+        run: npm ci
+      - name: Benchmark A2 on OP Sepolia
+        timeout-minutes: 70
+        env:
+          FM_FUNDER_KEY: ${{ secrets.FM_TESTNET_DEPLOYER_KEY }}
+        run: bash deploy/bench-a-op-sepolia.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench-a-op-sepolia
+          path: theos-is/.work-bench-a-op-sepolia/
+          include-hidden-files: true
+          retention-days: 90

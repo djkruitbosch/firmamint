@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "firmamint.trace/v0",
+  "title": "THEOS-IS trace event (SIMULATED / PROTOTYPE)",
+  "description": "One row of the INSERT-only trace table; one write path for humans and agents. Hashes of content only. Merkle leaf = sha256(0x00 || canonical JSON without firmamint_attestation_id) (src/trace.ts). Rules not expressible here, checked in code: approval required => approver_did and approval_hash set and approver_did != actor_did; prev_trace_hash null exactly at seq 0.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema", "data_label", "trace_id", "instance_id", "seq", "occurred_at", "actor_did", "actor_kind", "action",
+    "subject_hash", "policy", "approval", "prev_trace_hash", "firmamint_attestation_id"
+  ],
+  "properties": {
+    "schema": { "const": "firmamint.trace/v0" },
+    "data_label": { "const": "SIMULATED / PROTOTYPE" },
+    "trace_id": { "$ref": "manifest.schema.json#/$defs/uuid" },
+    "instance_id": { "$ref": "manifest.schema.json#/$defs/uuid" },
+    "seq": { "type": "integer", "minimum": 0 },
+    "occurred_at": { "$ref": "manifest.schema.json#/$defs/isoUtc" },
+    "actor_did": { "$ref": "manifest.schema.json#/$defs/did" },
+    "actor_kind": { "enum": ["human", "agent"] },
+    "action": { "$ref": "manifest.schema.json#/$defs/slug" },
+    "subject_hash": { "$ref": "manifest.schema.json#/$defs/hex32" },
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["gate", "rule"],
+      "properties": { "gate": { "enum": ["allow", "deny"] }, "rule": { "$ref": "manifest.schema.json#/$defs/slug" } }
+    },
+    "approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["required", "approver_did", "approval_hash"],
+      "properties": {
+        "required": { "type": "boolean" },
+        "approver_did": { "oneOf": [{ "type": "null" }, { "$ref": "manifest.schema.json#/$defs/did" }] },
+        "approval_hash": { "oneOf": [{ "type": "null" }, { "$ref": "manifest.schema.json#/$defs/hex32" }] }
+      }
+    },
+    "prev_trace_hash": { "oneOf": [{ "type": "null" }, { "$ref": "manifest.schema.json#/$defs/hex32" }] },
+    "firmamint_attestation_id": {
+      "oneOf": [
+        { "type": "null" },
+        { "type": "string", "pattern": "^fma:[0-9a-f-]{36}:[a-z0-9_.-]{1,64}:(0|[1-9]\\d{0,8})$" }
+      ]
+    }
+  }
+}

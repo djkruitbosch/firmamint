@@ -1,0 +1,4 @@
+{
+  "_note": "FM-40 fixture: must be refused by check_networks.py --networks",
+  "networks": { "x": { "chainId": 421614, "rpc": "local: fixture", "benchmarkOnly": true } }
+}

@@ -1,0 +1,19 @@
+{
+  "_note": "OP Sepolia testnet (FM-5 part b), SIMULATED / PROTOTYPE, no value. Written by deploy/testnet.sh in .github/workflows/deploy-testnet.yml; a dev PR records it in git.",
+  "chainId": 11155420,
+  "deployer": "0xF986CFeF3Df780E7aE81DEFD6C355AB7814B7A5f",
+  "commit": "035ecbc142dcfa19ab27215ea936e2db60c26b71",
+  "blockNumber": 51884719,
+  "contracts": {
+    "InstanceRegistry": "0x995875455E9bDf762163FfA54A7653ca6DbC437c",
+    "AuditAnchor": "0x29118237f554F8681237F32b20fB31317901fAF4"
+  },
+  "transactions": [
+    "0x9cd8cc13641f37c9c18e09105ee1e0b529ef1c0c112625b1f639ab6a63fb100f",
+    "0x05329ac2f722c733bb4fc0c24cbd0b77e24d8ddbaaea0bb9c7ca6cdafc27a172"
+  ],
+  "explorer": {
+    "InstanceRegistry": "https://sepolia-optimism.etherscan.io/address/0x995875455E9bDf762163FfA54A7653ca6DbC437c",
+    "AuditAnchor": "https://sepolia-optimism.etherscan.io/address/0x29118237f554F8681237F32b20fB31317901fAF4"
+  }
+}

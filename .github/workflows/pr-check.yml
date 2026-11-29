@@ -1,0 +1,96 @@
+name: pr-check
+# No secrets, no network writes, no deploys. Contracts build and test (Foundry), the THEOS-IS simulation tests (Node),
+# scripts compile, testnets-only guard, no secrets in the diff. Jobs for empty folders pass with a note (FM-1 fills them).
+on:
+  pull_request:
+    branches: [dev]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: recursive }
+      - id: has
+        run: if [ -f contracts/foundry.toml ]; then echo "yes=1" >> "$GITHUB_OUTPUT"; else echo "no contracts/ yet (FM-1)"; fi
+      - if: steps.has.outputs.yes
+        uses: foundry-rs/foundry-toolchain@v1
+        # Same Foundry as the cloud runs: bump together with FOUNDRY_VERSION in scripts/install-foundry.sh (FM-9).
+        with: { version: v1.7.1 }
+      - if: steps.has.outputs.yes
+        working-directory: contracts
+        run: |
+          forge --version
+          forge --version | grep -q "Version: 1.7.1" || { echo "forge is not 1.7.1 (FM-9 pin)"; exit 1; }
+          forge fmt --check
+          forge build --sizes
+          forge test -vv --jobs 2
+
+  theos-is:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: recursive }
+      - id: has
+        run: if [ -f theos-is/package.json ]; then echo "yes=1" >> "$GITHUB_OUTPUT"; else echo "no theos-is/ yet (FM-1)"; fi
+      - if: steps.has.outputs.yes
+        uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      # EvmAdapter (FM-15) runs the adapter suite on a local Anvil (31337) against FM-4's contracts: same pin (FM-9).
+      - if: steps.has.outputs.yes
+        uses: foundry-rs/foundry-toolchain@v1
+        with: { version: v1.7.1 }
+      - if: steps.has.outputs.yes
+        working-directory: contracts
+        run: forge build
+      - if: steps.has.outputs.yes
+        working-directory: theos-is
+        env: { FM_REQUIRE_ANVIL: "1" }
+        run: |
+          npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+          npm test
+
+  scripts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/*.py
+      - run: for f in scripts/*.sh; do bash -n "$f"; done
+
+  networks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/check_networks.py
+
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: No tokens or private keys in the change
+        env: { BASE: "${{ github.event.pull_request.base.sha }}" }
+        run: |
+          ADDED="$(git diff "$BASE"...HEAD | grep -E '^\+' || true)"
+          if echo "$ADDED" | grep -nE 'xox[abpr]-[0-9A-Za-z-]{10,}|gh[pousr]_[0-9A-Za-z]{30,}|0\.[0-9a-f-]{36}\.[0-9A-Za-z]{20,}|sk-ant-[0-9A-Za-z_-]{20,}|eyJhbGciOi[0-9A-Za-z_-]{20,}'; then
+            echo "::error::looks like a token in the diff"; exit 1
+          fi
+          if echo "$ADDED" | grep -niE '(private|priv|secret|deployer|pk|key)[A-Za-z_]*["'"'"' ]*[:=]["'"'"' ]*(0x)?[0-9a-f]{64}'; then
+            echo "::error::looks like a private key in the diff"; exit 1
+          fi
+          if echo "$ADDED" | grep -niE '(mnemonic|seed[ _-]?phrase)["'"'"' ]*[:=]'; then
+            echo "::error::looks like a mnemonic in the diff"; exit 1
+          fi
+          echo "no secrets found"

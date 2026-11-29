@@ -1,0 +1,10 @@
+{
+  "_note": "Local OP Stack devnet (FM-5), SIMULATED / PROTOTYPE, no value. Written by devnet/deploy.sh; a fresh devnet gives the same addresses (dev account 1, nonces 0 and 1).",
+  "chainId": 2151908,
+  "l1ChainId": 3151908,
+  "deployer": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+  "contracts": {
+    "InstanceRegistry": "0x8464135c8F25Da09e49BC8782676a84730C318bC",
+    "AuditAnchor": "0x71C95911E9a5D330f4D621842EC243EE1343292e"
+  }
+}

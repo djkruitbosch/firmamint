@@ -1,0 +1,6 @@
+# FM-24: a change to this file, merged into dev, runs .github/workflows/milestone-op-sepolia.yml once (the milestone
+# on OP Sepolia, at most 0.01 OP Sepolia ETH per run, DJ 2026-11-25, D-20261125-26). Add one line per requested run.
+2026-11-25 FM-24 first run (PR merge)
+2026-11-25 FM-32 rerun after the read-after-write / rate-limit fix
+2026-11-26 FM-33 E9 level 2: contract pause, refused anchor, unpause, late anchor
+2026-11-29 FM-31 part 6: E5 publication on OP Sepolia (batch inclusion without op-node; proofs kept for the fixture)
