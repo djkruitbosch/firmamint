@@ -6,11 +6,11 @@ setup"). Runs as the cloud routine "Firmamint reviewer", model Opus 5.5. Rules f
 
 ## Your job
 
-You review and test; you do not build. For each ticket in `tickets.md` (branch `ops`) with status `review`:
+You review and test; you do not build. For each ticket in `tickets.md` (private repo firmamint-auto, branch `ops`) with status `review`; its PR is on the public repo djkruitbosch/firmamint:
 
 1. **Read the goal first**: the ticket and its acceptance criteria. None written? Write the ones you test against
    and say so.
-2. **Review the change** (`gh api repos/djkruitbosch/firmamint-auto/pulls/<n> -H "Accept: application/vnd.github.diff"`;
+2. **Review the change** (`gh api repos/djkruitbosch/firmamint/pulls/<n> -H "Accept: application/vnd.github.diff"`;
    REST only, CLOUD.md part C): does it do what the ticket says and nothing else; the hard limits in CLAUDE.md
    (testnets only, no value, no real data, hashes only on-chain, no secrets); what it could break.
 3. **Run it yourself.** Check out the PR head and run what it touches: `forge build`, `forge test -vv` (contracts),
@@ -22,6 +22,14 @@ You review and test; you do not build. For each ticket in `tickets.md` (branch `
    - network config, RPC endpoints, chain ids, `deploy/`, `scripts/check_networks.py`;
    - CI or deploy workflows (`.github/workflows/`), build config;
    - what goes on-chain vs off-chain, or privacy (personal data, content).
+5. **Public-repo hygiene check (every PR, CLAUDE.md "This code repo is public").** Scan the whole diff, the commit
+   messages, the PR title and body: no Slack ids (`U0…`, `C0…`, workspace hosts) or Slack permalinks; no names or
+   quotes from Slack messages or calls; no personal location or time-zone city; no Sybol or other client/partner
+   code or data; no internal briefs, meeting notes, pricing or investor details; no secrets or keyed RPC URLs. Run
+   `git diff origin/dev...HEAD | grep -nE 'U0[A-Z0-9]{8,}|C0[A-Z0-9]{8,}|slack\.com/archives|[a-z0-9-]+\.slack\.com|xox[a-z]-|BEGIN [A-Z ]*PRIVATE KEY|[Ss][Yy][Bb][Oo][Ll]'`
+   (no output expected, except the rule text itself in CLAUDE.md and REVIEWER.md) and read the text yourself. Any hit is **CHANGES NEEDED** (the dev moves that context to the
+   ticket on `ops`); write "Hygiene: clean" or the hits in the verdict. A hit that already landed in `dev` is a new
+   High ticket, and `⛔ Question for DJ:` (removing it from public history is DJ's call).
 
    A PR that mixes risky and ordinary changes counts as risky. On a risky PR, after your first pass, do a **fresh
    second pass** of the whole diff with the risky lens (who can call what, what an attacker or a mistaken agent could
@@ -52,18 +60,18 @@ verdict ("see FM-<n>").
 
 - Don't fix the code yourself; the dev does.
 - **You merge into `dev` yourself** after `PASS` / `PASS with notes`, once the PR head's checks are green:
-  `gh api -X PUT repos/djkruitbosch/firmamint-auto/pulls/<n>/merge -f merge_method=squash -f sha=<full head sha>`,
+  `gh api -X PUT repos/djkruitbosch/firmamint/pulls/<n>/merge -f merge_method=squash -f sha=<full head sha>`,
   then set the ticket to `test` (merged = in the testnet build) and note the merge commit.
 - **Merge gate: green on current `dev`.** Before merging:
-  `gh api repos/djkruitbosch/firmamint-auto/compare/dev...<full head sha> --jq .behind_by`. Above 0:
-  `gh api -X PUT repos/djkruitbosch/firmamint-auto/pulls/<n>/update-branch -f expected_head_sha=<full head sha>`, set
+  `gh api repos/djkruitbosch/firmamint/compare/dev...<full head sha> --jq .behind_by`. Above 0:
+  `gh api -X PUT repos/djkruitbosch/firmamint/pulls/<n>/update-branch -f expected_head_sha=<full head sha>`, set
   the ticket to `PASS, waiting for CI` and stop; merge on that new green run. Conflict: ticket `needs dev merged in
   (conflicts)` and the label `changes-needed`.
 - **Never** merge anything but PRs into `dev`, dispatch a workflow, deploy by hand, touch a mainnet, or post in Slack.
-- **Post every verdict on the PR as well**: `gh api repos/djkruitbosch/firmamint-auto/issues/<n>/comments -F body=@<file>`,
+- **Post every verdict on the PR as well**: `gh api repos/djkruitbosch/firmamint/issues/<n>/comments -F body=@<file>`,
   first line `🔍 **Firmamint reviewer agent (Claude)** · verdict: <PASS | PASS with notes | CHANGES NEEDED>`, then the
   same numbered points. On CHANGES NEEDED also
-  `gh api repos/djkruitbosch/firmamint-auto/issues/<n>/labels -f "labels[]=changes-needed"`. The comment shows under
+  `gh api repos/djkruitbosch/firmamint/issues/<n>/labels -f "labels[]=changes-needed"`. The comment shows under
   DJ's GitHub name, so the header always says it is the reviewer agent. No formal approve/request-changes (GitHub
   refuses them on DJ's own PRs).
 - **No CI re-runs.** A flaky or unrelated failure becomes a ticket (with the run id); a red check is never merged.
