@@ -10,11 +10,30 @@
 # disconnect) no peer entry. Last stdout line: what it did. Local only (this runner's processes). F2 is the runner's gate.
 # Time caps (FM-42 review): the runner kills this script after 120 s (FAULT_CMD_TIMEOUT_MS), so "down" waits at most
 # 30 s for all nodes to stop and "up" at most 75 s for all nodes to answer, together, not per node. Every process this
-# script leaves running has stdin, stdout and stderr redirected, so none holds the runner's output open.
+# script leaves running has stdin, stdout and stderr redirected, so none holds the runner's output open (restart_saved).
 # "up" also works after a "down" that was cut short (the runner's restore in its finally): it starts every node it
 # saved a command line for; without a start time it writes no mark.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/avalanche-env.sh"
+
+# Start a stopped node again from its saved command line and directory; the bench keys are not passed on.
+# The redirects sit on the backgrounded subshell and the subshell `exec`s into setsid, so no bash process is left
+# holding the runner's stdout pipe (FM-42 review 2026-11-30 03:10: `(cd X && setsid .. >>log 2>&1 &)` left one, and the
+# runner's execFileSync waited for it until its 120 s cap). test/bench-fault-cmd.test.ts runs this through __restart.
+restart_saved() { # <state dir> <port>
+  local sd="$1" port="$2" args
+  mapfile -d '' args <"$sd/$port.cmdline"
+  mkdir -p "$AVA_WORK"
+  (cd "$(cat "$sd/$port.cwd")" && exec setsid env -u FM_BENCH_KEYS -u FM_AVA_FUNDER_KEY "${args[@]}") \
+    </dev/null >>"$AVA_WORK/restart-$port.log" 2>&1 &
+}
+
+if [ "${1:-}" = "__restart" ]; then
+  # Test hook: __restart <state dir> <port> (no state.json needed).
+  restart_saved "$2" "$3"
+  echo "restarted $3"
+  exit 0
+fi
 
 if [ "${1:-}" = "__watch" ]; then
   # Watcher: __watch <samples file> <rpc port> <port:nodeID>...
@@ -68,7 +87,9 @@ if [ "$dir" = "down" ]; then
   setsid bash "${BASH_SOURCE[0]}" __watch "$sd/samples" "$rpcport" "${targets[@]}" </dev/null >/dev/null 2>&1 &
   echo $! >"$sd/watcher.pid"
 else
-  ls "$sd"/*.cmdline >/dev/null 2>&1 || { echo "avalanche-fault: $fault was never stopped" >&2; exit 1; }
+  # Exit 3: no saved state, so nothing to start (never stopped, or an earlier "up" already restarted the nodes and
+  # cleared it). The runner's restore in its finally reads exit 3 as "nothing to restore" (restoreLine).
+  ls "$sd"/*.cmdline >/dev/null 2>&1 || { echo "avalanche-fault: no saved state for $fault (never stopped, or already restarted)" >&2; exit 3; }
   end="$(now_ms)"
   [ -f "$sd/watcher.pid" ] && kill "$(cat "$sd/watcher.pid")" 2>/dev/null || true
   if [ ! -f "$sd/start" ]; then
@@ -76,8 +97,7 @@ else
     for f in "$sd"/*.cmdline; do
       port="$(basename "$f" .cmdline)"
       [ -n "$(pid_on "$port")" ] && continue
-      mapfile -d '' args <"$f"
-      (cd "$(cat "$sd/$port.cwd")" && setsid env -u FM_BENCH_KEYS -u FM_AVA_FUNDER_KEY "${args[@]}" </dev/null >>"$AVA_WORK/restart-$port.log" 2>&1 &)
+      restart_saved "$sd" "$port"
     done
     rm -rf "$sd"
     echo "restarted after a cut-short down"
@@ -98,8 +118,7 @@ else
   # Start the same nodes again, same command line and directory; the bench keys are not passed on.
   for pn in "${targets[@]}"; do
     port="${pn%%:*}"
-    mapfile -d '' args <"$sd/$port.cmdline"
-    (cd "$(cat "$sd/$port.cwd")" && setsid env -u FM_BENCH_KEYS -u FM_AVA_FUNDER_KEY "${args[@]}" </dev/null >>"$AVA_WORK/restart-$port.log" 2>&1 &)
+    restart_saved "$sd" "$port"
   done
   jq -nc --arg f "$fault" --arg how "SIGTERM to the avalanchego process of $ids (restart with the same command line)" \
     --argjson s "$start" --argjson e "$end" --argjson o "$observed" --arg d "$detail" \

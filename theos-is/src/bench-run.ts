@@ -541,7 +541,7 @@ export async function runBench(env: NodeJS.ProcessEnv, log: (l: string) => void)
         await inject(f, "up");
         log(`bench: ${f} restored after the run stopped early`);
       } catch (e) {
-        log(`bench: ${f} not restored after the run stopped early (${e instanceof Error && /^bench:/.test(e.message) ? e.message.replace(/^bench: /, "") : "error"})`);
+        log(restoreLine(f, e));
       }
     }
     await Promise.allSettled(loops);
@@ -666,7 +666,7 @@ export async function runBench(env: NodeJS.ProcessEnv, log: (l: string) => void)
  * the runner already saw (a restarted node still catching up), `stale-state` when the node's own balance read says the
  * sender can pay, `no-answer` when either read got no answer (an outage: resend), else `real` (stays rejected).
  */
-/** The fault command's cap. devnet/avalanche-fault.sh bounds its own "down" and "up" paths below it (90 s). */
+/** The fault command's cap. devnet/avalanche-fault.sh bounds its own "down" (30 s) and "up" (75 s) paths below it. */
 export const FAULT_CMD_TIMEOUT_MS = 120_000;
 
 /** A failed or timed-out fault command as a safe `bench:` line (no output, paths or values of the command). */
@@ -677,6 +677,18 @@ export function faultCmdError(e: unknown, fault: string, dir: "down" | "up", tim
   if (typeof x.status === "number") return new Error(`bench: fault command ${safe} ${dir} failed (exit ${x.status})`);
   if (typeof x.signal === "string" && /^SIG[A-Z0-9]+$/.test(x.signal)) return new Error(`bench: fault command ${safe} ${dir} stopped by ${x.signal}`);
   return new Error(`bench: fault command ${safe} ${dir} failed`);
+}
+
+/**
+ * The finally's line for a restore that threw (FM-42 review 2026-11-30 03:10). Exit 3 from devnet/avalanche-fault.sh
+ * means it has no saved state for the fault: nothing was stopped, or an earlier "up" already restarted the nodes and
+ * cleared it (e.g. that "up" finished but its caller timed out). Saying "not restored" there would be wrong.
+ */
+export function restoreLine(fault: string, e: unknown): string {
+  const safe = /^F[0-9]+b?$/.test(fault) ? fault : "fault";
+  const m = e instanceof Error && /^bench:/.test(e.message) ? e.message.replace(/^bench: /, "") : "error";
+  if (m === `fault command ${safe} up failed (exit 3)`) return `bench: ${safe}: nothing to restore after the run stopped early (no saved fault state: never stopped, or its nodes were already restarted)`;
+  return `bench: ${safe} not restored after the run stopped early (${m})`;
 }
 
 export function fundsVerdict(o: { head: number | null; seen: number; balance: bigint | null; cost: bigint }): "stale-head" | "stale-state" | "no-answer" | "real" {
