@@ -609,30 +609,33 @@ SIMULATED / PROTOTYPE, local testnode only.
 
 "Artifact only" means the value is in the run's artifact `bench-a-arbitrum-local` (`summary.md`, `raw.csv`,
 `faults.jsonl`) and not in the job log; the cloud sandbox can't download artifacts, so those cells are filled from the
-artifact by hand, as for §6.5. The job summary carries the same `summary.md`.
+artifact by hand, as for §6.5. The job summary carries the same `summary.md`. Those cells are now filled from it:
+**[A3-art]** = artifact `bench-a-arbitrum-local` (id 15355228464) of the same run, `summary.md` and `fundings.json`
+(Mac lead, 2026-11-30). Latency is in ms from `t_submit`, nearest rank, each clock its own n, never merged; p99 needs
+n ≥ 100 and is close to the max at these n.
 
 | | |
 |---|---|
 | Run | [A3-job]: `bench-a: passed (arbitrum-local)`, chain 412346 (L1 1337), 8 senders, seed `0x5c4c2799…` |
-| n | 1806 ops, 1772 valid measured [A3-job]; warm-up 20; `steady-1` 181, `steady-5` 602, `steady-20` 607 ops (incl. the planned invalid ops) [A3-job]. Per class: artifact only |
-| C1 accepted p50 / p95 / p99 | artifact only |
-| C2 included (soft confirmation) p50 / p95 / p99 | artifact only |
-| C3 batch posted on L1 p50 / p95 / p99 | artifact only |
-| C4 L1 finalized for that batch p50 / p95 / p99 | artifact only (or `C4 n/a` if the summary says the L1 had no finalized head, §8.2) |
-| Throughput per profile | artifact only |
+| n | 1806 ops, 1772 valid measured [A3-job]; warm-up 20; `steady-1` 181, `steady-5` 602, `steady-20` 607 ops (incl. the planned invalid ops) [A3-job]. Useful ops per class: commitment 597, transfer 576, call 599 [A3-art] |
+| C1 accepted p50 / p95 / p99 | steady-1 108 / 241 / 255; steady-5 125 / 287 / 298; steady-20 225 / 507 / 657 [A3-art] |
+| C2 included (soft confirmation) p50 / p95 / p99 | steady-1 254 / 348 / 505; steady-5 252 / 433 / 496; steady-20 391 / 859 / 1109 [A3-art] |
+| C3 batch posted on L1 p50 / p95 / p99 | steady-1 16869 / 30815 / 32813; steady-5 19864 / 47674 / 52510; steady-20 29655 / 42933 / 44274 [A3-art] |
+| C4 L1 finalized for that batch p50 / p95 / p99 | steady-1 25828 / 42803 / 45803; steady-5 37852 / 77967 / 82852; steady-20 52394 / 65760 / 67108; read from the local L1's finalized head (413 samples), so measured, not `n/a` [A3-art] |
+| Throughput per profile | offered / sustained to C2 (op/s): 1 / 1, 5 / 4.97, 20 / 19.45; all three phases "kept up" (backlog at the end 1, 1, 14) [A3-art] |
 | Faults injected | 3 of 3 (F1, F2, F3) [A3-job]; the step would have failed on a fault not observed (§8.3) |
-| Parameters read | `confirmPeriodBlocks` and `maxTimeVariation()`: in the summary, artifact only; `maxTimeVariation` also in the F1b table below |
+| Parameters read | `confirmPeriodBlocks` = 1 L1 block (the testnode's, named, never waited for; not Arbitrum One's); `maxTimeVariation()` = delayBlocks 5760, futureBlocks 12, delaySeconds 86400, futureSeconds 3600, both read on L1 at block 243; L2 block time observed 0.48 s [A3-art] |
 | Versions that ran | testnode `3e2bbc2` (pinned in `nitro-env.sh`, §8.1 flags), node image `offchainlabs/nitro-node:v3.12.2-5f02f3f` (pulled in the log), `@arbitrum/nitro-contracts@3.2.0` (rollup creator build), Foundry v1.7.1 on the runner, Node 22 [A3-job]. `nitro-up.sh` printed `images: unknown`: its own image read failed, so the tag here is from the pull line, not from the script (follow-up in FM-47) |
-| Senders and funding | 8 senders topped up with devnet ETH from the testnode funnel (`fundings.json`, artifact only); FM-4 contracts on 412346: InstanceRegistry `0x75e0…3dc8`, AuditAnchor `0xf5ff…697e` [A3-job] |
+| Senders and funding | 8 senders topped up with devnet ETH from the testnode funnel (8 funding txs in `fundings.json` [A3-art]); FM-4 contracts on 412346: InstanceRegistry `0x75e0…3dc8`, AuditAnchor `0xf5ff…697e` [A3-job] |
 
 **Faults** (§8.3; the same columns as §6.3):
 
 | Id | Injected | What was observed | Recovery (`t_first_block` / `t_recover_included` / `t_recover_safe`) |
 |---|---|---|---|
-| F1 sequencer down | yes [A3-job] | artifact only | artifact only |
+| F1 sequencer down | yes [A3-job] | `docker compose stop sequencer`: 0 new L2 blocks during the outage; C1/C2/C3/C4 all stop; RPC unreachable (on the testnode F1 also stops the RPC); 0 lost, 0 duplicated, order ok [A3-art] | 6.1 s / 11.4 s / 47.0 s [A3-art] |
 | F1b delayed inbox during F1 | yes: one L2 tx sent through the L1 `Inbox` at L1 block 683 [A3-job] | Included on L2 by the sequencer from the delayed inbox after it came back: L2 block 1504, seen 409.1 s after the L1 send; no `forceInclusion` call [A3-job] | n/a (timing only, §8.3) |
-| F2 RPC down | yes [A3-job] | artifact only | artifact only |
-| F3 batch poster down | yes [A3-job] | artifact only | artifact only |
+| F2 RPC down | yes [A3-job] | RPC gate closed: 0 RPC answers; C1-C4 stop; 0 lost, 0 duplicated, order ok [A3-art] | - / 0.8 s / 36.2 s [A3-art] |
+| F3 batch poster down | yes [A3-job] | `docker compose stop poster`: the safe head moved 0 blocks (30 samples); C1 and C2 work (C2 partly queued), C3 and C4 queue; RPC accepts; 0 lost, 0 duplicated, order ok [A3-art] | - / 0.3 s / 14.0 s [A3-art] |
 
 F1b timing [A3-job]: window `delayBlocks` 5760 / `delaySeconds` 86400 (testnode default, never lowered), delay buffer
 on (`isDelayBufferable` true); `forceInclusion` would have been possible from L1 block 6443 (named, not waited for).
@@ -652,7 +655,7 @@ read:
 | Change the sequencer / batch poster | not read in this run (`isBatchPoster`, `batchPosterManager()`) |
 | Validators allow-list | not read in this run (`validatorWhitelistDisabled()`) |
 | Pause | not read in this run (`paused()`) |
-| Invalidate state / challenge rules | `RollupProxy` `0xeA0c…87C3`, `challengeManager` proxy `0xaDFC…A67C` [A3-job]; `confirmPeriodBlocks`: artifact only; `baseStake()`: not read |
+| Invalidate state / challenge rules | `RollupProxy` `0xeA0c…87C3`, `challengeManager` proxy `0xaDFC…A67C` [A3-job]; `confirmPeriodBlocks` = 1 L1 block (testnode) [A3-art]; `baseStake()`: not read |
 | Exit, if Firmamint Labs or the operator disappears | As §5, text |
 
 "Not read in this run" means no step of A3 reads it yet; the rows stay open for A5 rather than filled from the docs.
@@ -878,29 +881,31 @@ never presented as equivalent to a rollup (§7.1). Every value cites its job: **
 07:07:47 UTC. SIMULATED / PROTOTYPE, local network only.
 
 "Artifact only": as in §8.7, for the artifact `bench-a-avalanche-local` (`summary.md`, `raw.csv`, `faults.jsonl`,
-`validators-end.txt`, `state.json`).
+`validators-end.txt`, `state.json`). Those cells are now filled from it: **[A4-art]** = artifact
+`bench-a-avalanche-local` (id 15354653766) of the same run, `summary.md` and `fundings.json` (Mac lead,
+2026-11-30). Same units and rules as §8.7.
 
 | | |
 |---|---|
 | Run | [A4-job]: `bench-a: passed (avalanche-local)`, chain 7311020, 8 senders, seed `0x5c4c2799…` |
-| n | 1960 ops, 1925 valid measured [A4-job]; warm-up 20; `steady-1` 181, `steady-5` 602, `steady-20` 607 ops (incl. the planned invalid ops) [A4-job]. Per class: artifact only |
-| C1 RPC accepted p50 / p95 / p99 | artifact only |
-| C2 included (preferred block) p50 / p95 / p99 | artifact only (or `C2 ≈ C3 at this resolution`, if the summary says so, §9.2) |
-| C3 = C4 accepted (Snowman finality) p50 / p95 / p99 | artifact only. **C3 = C4: same event, by definition** (single-decision finality, §9.2); one value, not a measured gap |
-| Throughput per profile | artifact only |
+| n | 1960 ops, 1925 valid measured [A4-job]; warm-up 20; `steady-1` 181, `steady-5` 602, `steady-20` 607 ops (incl. the planned invalid ops) [A4-job]. Useful ops per class: commitment 651, transfer 620, call 654 [A4-art] |
+| C1 RPC accepted p50 / p95 / p99 | steady-1 3 / 4 / 8; steady-5 2 / 5 / 9; steady-20 4 / 295 / 444 (the RPC node's mempool, not Avalanche's "accepted") [A4-art] |
+| C2 included (preferred block) p50 / p95 / p99 | steady-1 994 / 1887 / 1898; steady-5 1188 / 2086 / 2186; steady-20 1380 / 2304 / 2496; the preferred head was ahead of the accepted head in 59 of 588 C3 polls, so C2 and C3 are distinct here [A4-art] |
+| C3 = C4 accepted (Snowman finality) p50 / p95 / p99 | steady-1 1764 / 2751 / 2843; steady-5 1798 / 2993 / 3100; steady-20 1655 / 2669 / 2990 [A4-art]. **C3 = C4: same event, by definition** (single-decision finality, §9.2); one value, not a measured gap |
+| Throughput per profile | offered / sustained to C2 (op/s): 1 / 1, 5 / 4.97, 20 / 18.7; steady-1 and steady-5 "kept up", **steady-20 "saturated"** (backlog mid / end 28 / 47); L2 block time observed 2.44 s [A4-art] |
 | Faults injected | 3 of 3 (F2, F5, F5b) [A4-job] |
 | Validator set | 5 L1 validators, weight 100 each, balance 100000000 nAVAX each (local test value), checked at the start and again at the end: still 5 × 100 [A4-job] |
 | Consensus parameters | no `snow-*` flag on the 5 L1 nodes (command line and config file): node defaults K 20, α 15, β 20 [A4-job] |
 | Versions that ran | avalanche-cli 1.9.7, avalanchego 1.14.0, Subnet-EVM v0.8.0 (the L1's VM), from `avalanche --version` and the RPC node's `info.getNodeVersion` [A4-job] |
-| Senders and funding | 8 senders topped up with local test tokens from the ewoq account (`fundings.json`, artifact only); FM-4 contracts on 7311020: InstanceRegistry `0x7b49…13f9`, AuditAnchor `0x55a4…4a89` [A4-job] |
+| Senders and funding | 8 senders topped up with local test tokens from the ewoq account (8 funding txs in `fundings.json` [A4-art]); FM-4 contracts on 7311020: InstanceRegistry `0x7b49…13f9`, AuditAnchor `0x55a4…4a89` [A4-job] |
 
 **Faults** (§9.3; the same columns as §6.3, plus `t_recover_accepted` for A4):
 
 | Id | Injected | What was observed | Recovery (`t_first_block` / `t_recover_included` / `t_recover_accepted`) |
 |---|---|---|---|
-| F2 RPC down | yes [A4-job] | artifact only | artifact only |
-| F5 one validator down (1 of 5) | yes [A4-job] | artifact only (prediction, §9.3: blocks continue, acceptance slower) | artifact only |
-| F5b quorum lost (2 of 5) | yes [A4-job] | artifact only (prediction, §9.3: acceptance halts, then recovers after the restart) | artifact only; invalid ops with no outcome in the F5b window are listed in the summary's own line (§9.3), artifact only |
+| F2 RPC down | yes [A4-job] | RPC gate closed: 0 RPC answers; C1-C4 stop; 0 lost, 0 duplicated, order ok [A4-art] | - / 2.7 s / 3.0 s [A4-art] |
+| F5 one validator down (1 of 5) | yes [A4-job] | SIGTERM to one validator for 60 s (30 samples: port closed, not in `info.peers`); C1-C4 work (C2-C4 partly queued); RPC accepts; 0 lost, 0 duplicated, order ok. Prediction (§9.3) **confirmed**: blocks continued; C3 p50 1520 ms during F5 vs 1655-1798 ms steady [A4-art] | - / 1.8 s / 2.1 s [A4-art] |
+| F5b quorum lost (2 of 5) | yes [A4-job] | SIGTERM to two validators for 60 s (60 samples); C1 and C2 work (C2 partly queued), C3/C4 queue; RPC accepts; 0 lost, 0 duplicated, order ok. Prediction (§9.3) **confirmed**: acceptance stalled while 2 of 5 were down and resumed after the restart (C3 p50 16447 ms, max 66945 ms during F5b) [A4-art] | - / 4.7 s / 5.2 s [A4-art]; the summary lists no F5b no-outcome line (the invalid ops all matched: 6 reject + 9 revert handled correctly) [A4-art] |
 
 The predictions are the ones written in §9.3 before the run; whether the run confirms or refutes them is read from
 the artifact, not assumed here.
