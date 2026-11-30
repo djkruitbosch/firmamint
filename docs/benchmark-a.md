@@ -636,7 +636,7 @@ the docs [`ava-labs/builders-hub@6f3fb01`][bh] (2026-11-26). The CI script passe
 
 | Item | A4 setting | Why |
 |---|---|---|
-| Network | `avalanche network start` (local primary network: P-, X-, C-Chain on local nodes), then a **sovereign L1** (ACP-77) with Subnet-EVM: `avalanche blockchain create firmamint-bench --evm --proof-of-authority --evm-chain-id 7311020 --test-defaults` and `avalanche blockchain deploy firmamint-bench --local --num-nodes 5`, at the pinned versions | 5 L1 validator nodes ([`deploy.go` `--num-nodes`][cli-deploy-nodes]), each a bootstrap validator of weight 100 ([`BootstrapValidatorWeight`][cli-weight]): equal weight, as FM-42 asks. PoA keeps the validator set fixed during the run (no staking contract, no rewards, no token). |
+| Network | `avalanche network start` (local primary network: P-, X-, C-Chain on local nodes), then a **sovereign L1** (ACP-77) with Subnet-EVM: `avalanche blockchain create firmamintbench --evm --proof-of-authority --evm-chain-id 7311020 --test-defaults` and `avalanche blockchain deploy firmamintbench --local --num-bootstrap-validators 5 --weight 100`, at the pinned versions | 5 L1 validator nodes in a new local cluster, each a bootstrap validator of weight 100 ([`BootstrapValidatorWeight`][cli-weight]): equal weight, as FM-42 asks. (Corrected in FM-42 part 2b: the CLI allows letters only in a name, so `firmamintbench`; and [`--num-nodes`][cli-deploy-nodes] only sizes the primary network, the L1 cluster takes `--num-bootstrap-validators`, `StartLocalMachine` in `cmd/blockchaincmd/helpers.go` at the pinned commit.) PoA keeps the validator set fixed during the run (no staking contract, no rewards, no token). |
 | Chain ids | L1 **7311020** (FM-40, `BENCHMARK_LOCAL_CHAIN_IDS`; not in `ethereum-lists/chains@9fbbd65`, checked 2026-11-29). The local C-Chain (43112) is **not used** and not added. | The runner reads `eth_chainId` before the first op and stops on anything but 7311020. The local network id (`network-id=local`) is not an EVM chain id. |
 | RPC | One L1 validator node's `http://127.0.0.1:<port>/ext/bc/<blockchainID>/rpc`, through the `theos-is` RPC gate as in A1. That node (the **RPC node**) runs with the chain config `"allow-unfinalized-queries": true` (§9.2, C2) | No other host. The RPC node is never one of the validators the faults stop. |
 | Validator check | Before the first op: `platform.getCurrentValidators` for the L1's subnet id on the local P-Chain: exactly 5 validators, equal weight, all active (balance > 0); printed, not tuned | The fault expectations (§9.3) depend on it. |
@@ -707,6 +707,16 @@ result): a poll samples K = 20 of the 500 weight units without replacement ([`se
   as such ("Troubleshooting: my L1 stopped producing blocks", [ProposerVM][bh-pvm-stopped], names how a long halt can
   freeze the proposer view; 60 s with 3 of 5 still up is not expected to).
 
+**Invalid ops sent during the F5b halt** (F5b only). The 1 % invalid ops (§1.4) keep being planned in every fault
+phase. One sent while acceptance is halted can end with no outcome at all: a C1/C2/C3 timeout, or still open at the
+end. For phase `fault-F5b` only, an invalid op sent between the "down" mark and 180 s after the "up" mark (the
+recovery window, §6.2) that ends with no outcome (`timeout` or `error`) is an **F5b fault result**, not a mismatch:
+the summary lists it in its own line under the invalid-ops table, and the runner logs it. A wrong outcome there (a
+reject that was included, a revert that succeeded) stays a mismatch and fails the step, and the check stays strict
+in every other phase. Each mismatch names its phase and error class. An op whose block is accepted before the runner
+has its receipt (a tx in a verified but not yet accepted block has none) stays open and its receipt is fetched again
+every 5 s, so no op ends the run as `pending`.
+
 `injected yes` comes from observation, as A1: F2 the RPC unreachable; F5 / F5b the stopped nodes' ports closed and
 the RPC node's `info.peers` (or `health.health`) no longer listing them, for the whole 60 s. The step fails only if a
 fault was not actually injected.
@@ -753,7 +763,37 @@ CLI's [`blockchain create` flags][cli-create-flags].
   `reorged` and the new block from the receipt; C4 written with C3's value), the profile `avalanche-local` (F2, F5,
   F5b), the A4 heading, clock labels and §9.6 limits in the summary, and F5 / F5b `injected` read only from the fault
   script's `observed_down` / `observed_detail` in `faults.jsonl`. The validator check of §9.1 is
-  `checkValidatorSet()`, called by the CI script. Part 2b: the `devnet/avalanche-*.sh` scripts and the CI job.
+  `checkValidatorSet()`, called by the CI script.
+- **As built (FM-42 part 2b):**
+  - `devnet/avalanche-env.sh` (pinned versions, the CLI checksum, chain id, the 127.0.0.1-only RPC helper),
+    `avalanche-up.sh`, `avalanche-bench.sh`, `avalanche-fault.sh`, `avalanche-down.sh`, and
+    `theos-is/src/adapter/avalanche-prep.ts` (the validator check through `checkValidatorSet()`, the funding of the 8
+    senders and the FM-4 deploy, chain 7311020 behind 127.0.0.1 only), and the job `avalanche-local` in `devnet.yml`.
+  - Keys: the CLI's public local test key ewoq (the `--test-defaults` genesis prefunds it; `avalanche-up.sh` checks
+    its address is in the genesis allocation) funds the senders and deploys; the senders are dev accounts 5-12 of
+    Foundry's public test words, as A1. Never printed. The ewoq key is not in the repo (review of PR #59):
+    `avalanche-prep.ts` (`findEwoqKey()`) reads it at run time from the CLI's key file `~/.avalanche-cli/key/ewoq.pk`
+    if the CLI wrote one, else from the pinned, checksum-checked CLI binary, which embeds it (v1.9.7 writes no
+    `ewoq.pk` on `blockchain create` or `key list`, checked 2026-11-29), and takes only the key of the ewoq address.
+  - Genesis check: `blockchain describe --genesis` prints the raw genesis; its alloc keys are lowercase hex, so the
+    address is lowercased on both sides before the match (the first CI run's red `avalanche-up.sh`).
+  - Checksums: only the CLI download is checked against a sha256 of ours. avalanchego v1.14.0 and subnet-evm
+    v0.8.0 are fetched by the CLI from their GitHub releases at the pinned versions, without a checksum of ours.
+    Acceptable for a local benchmark with test tokens only; a run that must trust those binaries would add their
+    sha256 here first.
+  - Nodes are observed, not guessed: every `avalanchego` process on the runner, its 127.0.0.1 HTTP port and
+    `info.getNodeID`; the L1 nodes are the ones in `platform.getCurrentValidators` for the L1's subnet. The RPC node is
+    the L1 node with the lowest port; F5 stops the non-RPC node with the lowest node id, F5b the two lowest.
+  - The chain config `{"allow-unfinalized-queries": true}` goes to every L1 node (`blockchain configure
+    --chain-config`), so the RPC node has it (§9.2).
+  - F5 / F5b: SIGTERM to the node's process, restart with the same command line and directory; a watcher samples
+    every 2 s (HTTP port closed; not in the RPC node's `info.peers` after a 5 s grace), and `observed_down` is true
+    only if every sample saw both.
+  - The validator set is checked at the start (refused unless 5 × 100, balance > 0) and again at the end (printed in
+    the job summary and `validators-end.txt`; the step fails if it no longer holds), review notes b and c.
+  - The CLI's metrics and update checks are off (`config metrics disable`, `config update disable`, and
+    `--skip-update-check` on every call), note a. The versions that ran come from `avalanche --version` and the RPC
+    node's `info.getNodeVersion` (note d).
 
 ### 9.6 Limits printed with every A4 result
 

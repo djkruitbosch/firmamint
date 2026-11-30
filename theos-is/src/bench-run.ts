@@ -53,6 +53,9 @@ interface Live {
   unsettled?: string;
   /** Answered "insufficient funds" by a stale node at least once (counted once per op). */
   staleFunds?: boolean;
+  /** A receipt fetch is running for this op; `receiptAt` is when the last one ended (FM-42 review 04:10, fix 3). */
+  receiptBusy?: boolean;
+  receiptAt?: number;
 }
 
 function need(env: NodeJS.ProcessEnv, name: string): string {
@@ -207,10 +210,21 @@ export async function runBench(env: NodeJS.ProcessEnv, log: (l: string) => void)
   // A C1/C2 timeout still watches for the tx (seen_unix_ms, for the fault tables) for SEEN_WATCH_MS (src/bench/settle.ts).
   const finishIfDone = (l: Live) => finishOp(l, performance.now());
   const fetchReceipt = async (l: Live) => {
-    if (!l.tx) return;
+    if (!l.tx || l.receiptBusy) return;
+    l.receiptBusy = true;
+    try {
+      await fetchReceiptOnce(l, l.tx);
+    } finally {
+      l.receiptBusy = false;
+      l.receiptAt = performance.now();
+    }
+  };
+  // Up to 20 tries, 500 ms apart. During a halt (F5b) the tx can sit in a verified but not yet accepted block that has
+  // no receipt; the latest loop then fetches again every RECEIPT_RETRY_MS until the op has one (FM-42 review 04:10).
+  const fetchReceiptOnce = async (l: Live, tx: BenchTx) => {
     for (let i = 0; i < 20; i++) {
       l.ownCalls++;
-      const rc = await bench.receipt(l.tx.hash);
+      const rc = await bench.receipt(tx.hash);
       if (rc) {
         if (l.block !== null && rc.blockNumber !== l.block) l.row.reorged = true;
         l.block = rc.blockNumber;
@@ -229,6 +243,9 @@ export async function runBench(env: NodeJS.ProcessEnv, log: (l: string) => void)
       await sleep(500);
     }
   };
+  const needsReceipt = (l: Live, now: number) => receiptDue({
+    hasTx: l.tx !== undefined, block: l.block, status: l.row.status, busy: l.receiptBusy === true, lastAt: l.receiptAt,
+  }, now);
   const latestLoop = async () => {
     while (running) {
       const t0 = performance.now();
@@ -261,6 +278,7 @@ export async function runBench(env: NodeJS.ProcessEnv, log: (l: string) => void)
       const now = performance.now();
       for (const l of live) {
         if (l.done) continue;
+        if (needsReceipt(l, now)) void fetchReceipt(l);
         if (l.row.status === "timeout") {
           finishIfDone(l);
           continue;
@@ -506,6 +524,8 @@ export async function runBench(env: NodeJS.ProcessEnv, log: (l: string) => void)
   const failures: string[] = [];
   const faultResults: FaultResult[] = [];
   const rates: { phase: string; rate: number }[] = [];
+  // Faults whose "down" was started and whose "up" has not finished: restored in the finally (FM-42 review).
+  const downed = new Set<string>();
   try {
     const warm = planPhase(seed, next, "warmup", profile.warmupRate, { count: WARMUP_OPS }, invalidCounter, batchCounter);
     next += warm.length;
@@ -534,6 +554,14 @@ export async function runBench(env: NodeJS.ProcessEnv, log: (l: string) => void)
     log(lg.error()!);
   } finally {
     running = false;
+    for (const f of [...downed]) {
+      try {
+        await inject(f, "up");
+        log(`bench: ${f} restored after the run stopped early`);
+      } catch (e) {
+        log(restoreLine(f, e));
+      }
+    }
     await Promise.allSettled(loops);
     await gate.close();
   }
@@ -575,12 +603,20 @@ export async function runBench(env: NodeJS.ProcessEnv, log: (l: string) => void)
   }
 
   async function inject(fault: string, dir: "down" | "up"): Promise<string> {
+    if (dir === "down") downed.add(fault);
     if (fault === "F2") {
       if (dir === "down") await gate.down(); else await gate.up();
+      if (dir === "up") downed.delete(fault);
       return "rpc gate (src/adapter/rpc-gate.ts) closed";
     }
     const cmd = need(env, "FM_BENCH_FAULT_CMD");
-    const out = execFileSync("bash", [cmd, fault, dir, marksFile], { encoding: "utf8", timeout: 120_000, stdio: ["ignore", "pipe", "inherit"] });
+    let out: string;
+    try {
+      out = execFileSync("bash", [cmd, fault, dir, marksFile], { encoding: "utf8", timeout: FAULT_CMD_TIMEOUT_MS, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "inherit"] });
+    } catch (e) {
+      throw faultCmdError(e, fault, dir);
+    }
+    if (dir === "up") downed.delete(fault);
     return out.trim().split("\n").pop() ?? fault;
   }
 
@@ -628,11 +664,14 @@ export async function runBench(env: NodeJS.ProcessEnv, log: (l: string) => void)
       [`ops open at the end (no C4 in the run; error_class ${OPEN_AT_END}; C1/C2 timeouts not counted here)`]: String(openAtEnd),
     },
   };
-  const summary = buildSummary(rows, header, rates, finalFaults);
+  const f5bMark = faultResults.some((f) => f.fault === "F5b") ? readMarks().find((m) => m.fault === "F5b") : undefined;
+  const summary = buildSummary(rows, header, rates, finalFaults, f5bMark);
   writeFileSync(join(outDir, "summary.json"), `${JSON.stringify(summary, (_, v) => (typeof v === "bigint" ? String(v) : v), 2)}\n`);
   writeFileSync(join(outDir, "summary.md"), summaryMarkdown(summary));
   const bad = summary.invalid.flatMap((i) => i.mismatches);
   if (bad.length) failures.push(`invalid ops not handled as planned: ${bad.slice(0, 5).join("; ")}`);
+  const halted = summary.invalid.flatMap((i) => i.f5b_halted);
+  if (halted.length) log(`bench: fault-F5b: ${halted.length} invalid ops sent during the halt got no outcome (an F5b result, §9.3): ${halted.slice(0, 5).join("; ")}`);
   const validErrors = rows.filter((r) => r.intended === "valid" && r.error_class !== OPEN_AT_END && (r.status === "rejected" || r.status === "reverted" || r.status === "error"));
   if (validErrors.length) failures.push(`${validErrors.length} valid ops ended rejected/reverted/error (${errorBreakdown(validErrors)})`);
   const n = rows.length;
@@ -648,6 +687,42 @@ export async function runBench(env: NodeJS.ProcessEnv, log: (l: string) => void)
  * the runner already saw (a restarted node still catching up), `stale-state` when the node's own balance read says the
  * sender can pay, `no-answer` when either read got no answer (an outage: resend), else `real` (stays rejected).
  */
+/** How long after a receipt fetch gave up the latest loop tries again (FM-42 review 04:10, fix 3). */
+export const RECEIPT_RETRY_MS = 5000;
+
+/**
+ * Does an op need another receipt fetch? Only an accepted op with a block (seen, or re-found after a rejected block)
+ * whose status is still `pending` (no receipt yet), when no fetch is running and none ran yet or the last one ended RECEIPT_RETRY_MS ago.
+ */
+export function receiptDue(o: { hasTx: boolean; block: number | null; status: unknown; busy: boolean; lastAt?: number }, now: number): boolean {
+  return o.hasTx && o.block !== null && o.status === "pending" && !o.busy && (o.lastAt === undefined || now - o.lastAt >= RECEIPT_RETRY_MS);
+}
+
+/** The fault command's cap. devnet/avalanche-fault.sh bounds its own "down" (30 s) and "up" (75 s) paths below it. */
+export const FAULT_CMD_TIMEOUT_MS = 120_000;
+
+/** A failed or timed-out fault command as a safe `bench:` line (no output, paths or values of the command). */
+export function faultCmdError(e: unknown, fault: string, dir: "down" | "up", timeoutMs = FAULT_CMD_TIMEOUT_MS): Error {
+  const x = (e ?? {}) as { code?: unknown; signal?: unknown; status?: unknown };
+  const safe = /^F[0-9]+b?$/.test(fault) ? fault : "fault";
+  if (x.code === "ETIMEDOUT") return new Error(`bench: fault command ${safe} ${dir} timed out after ${Math.round(timeoutMs / 1000)} s`);
+  if (typeof x.status === "number") return new Error(`bench: fault command ${safe} ${dir} failed (exit ${x.status})`);
+  if (typeof x.signal === "string" && /^SIG[A-Z0-9]+$/.test(x.signal)) return new Error(`bench: fault command ${safe} ${dir} stopped by ${x.signal}`);
+  return new Error(`bench: fault command ${safe} ${dir} failed`);
+}
+
+/**
+ * The finally's line for a restore that threw (FM-42 review 2026-11-30 03:10). Exit 3 from devnet/avalanche-fault.sh
+ * means it has no saved state for the fault: nothing was stopped, or an earlier "up" already restarted the nodes and
+ * cleared it (e.g. that "up" finished but its caller timed out). Saying "not restored" there would be wrong.
+ */
+export function restoreLine(fault: string, e: unknown): string {
+  const safe = /^F[0-9]+b?$/.test(fault) ? fault : "fault";
+  const m = e instanceof Error && /^bench:/.test(e.message) ? e.message.replace(/^bench: /, "") : "error";
+  if (m === `fault command ${safe} up failed (exit 3)`) return `bench: ${safe}: nothing to restore after the run stopped early (no saved fault state: never stopped, or its nodes were already restarted)`;
+  return `bench: ${safe} not restored after the run stopped early (${m})`;
+}
+
 export function fundsVerdict(o: { head: number | null; seen: number; balance: bigint | null; cost: bigint }): "stale-head" | "stale-state" | "no-answer" | "real" {
   if (o.head === null || o.balance === null) return "no-answer";
   if (o.seen >= 0 && o.head < o.seen) return "stale-head";
