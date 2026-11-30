@@ -707,6 +707,16 @@ result): a poll samples K = 20 of the 500 weight units without replacement ([`se
   as such ("Troubleshooting: my L1 stopped producing blocks", [ProposerVM][bh-pvm-stopped], names how a long halt can
   freeze the proposer view; 60 s with 3 of 5 still up is not expected to).
 
+**Invalid ops sent during the F5b halt** (F5b only). The 1 % invalid ops (§1.4) keep being planned in every fault
+phase. One sent while acceptance is halted can end with no outcome at all: a C1/C2/C3 timeout, or still open at the
+end. For phase `fault-F5b` only, an invalid op sent between the "down" mark and 180 s after the "up" mark (the
+recovery window, §6.2) that ends with no outcome (`timeout` or `error`) is an **F5b fault result**, not a mismatch:
+the summary lists it in its own line under the invalid-ops table, and the runner logs it. A wrong outcome there (a
+reject that was included, a revert that succeeded) stays a mismatch and fails the step, and the check stays strict
+in every other phase. Each mismatch names its phase and error class. An op whose block is accepted before the runner
+has its receipt (a tx in a verified but not yet accepted block has none) stays open and its receipt is fetched again
+every 5 s, so no op ends the run as `pending`.
+
 `injected yes` comes from observation, as A1: F2 the RPC unreachable; F5 / F5b the stopped nodes' ports closed and
 the RPC node's `info.peers` (or `health.health`) no longer listing them, for the whole 60 s. The step fails only if a
 fault was not actually injected.
