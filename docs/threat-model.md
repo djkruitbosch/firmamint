@@ -56,13 +56,30 @@ Rule: hashes only. No content and no personal data on-chain, ever.
 | T1 | **Key compromise** (owner, anchor or DID key) | Attacker changes the manifest, posts false anchors or speaks as a person | Separate keys per role; anchor key can **only** anchor; on-chain revocation (`revokeKey`) plus off-chain notice to partners; owner can pause our contracts (testnet). Gap: a revocation is unknown until written (authority map: halt/censor). |
 | T2 | **Agent misuse** (prompt injection, bug, over-reach) | Agent acts beyond its manifest, approves its own action, leaks data | Policy gate before every action; human approval for anything leaving the instance; **no agent approves its own high-impact action**; every action traced and anchored; runtime halt flag per instance. |
 | T3 | **Data leakage on-chain** | Content or personal data ends up public and permanent | Only hashes on-chain; salted hashes for anything about a person; reviewer checks every contract and adapter call; test data only, marked SIMULATED / PROTOTYPE. |
-| T4 | **Data leakage through federation** | B reads more than consented, or keeps reading after revoke | Consent per data type, on-chain grant/revoke; B checks consent before each read; revoke is tested end to end (exit criterion E2). |
+| T4 | **Data leakage through federation** | B reads more than consented, or keeps reading after revoke | Consent per data type, on-chain grant/revoke; B checks consent before each read; revoke is tested end to end (exit criterion E2). Copies B already holds: delete on revoke (FM-43, note below). |
 | T5 | **Trace tampering** | History is edited or deleted after the fact | INSERT-only traces; Merkle root per batch on-chain; each trace keeps `firmamint_attestation_id` (batch + proof) and can be verified independently. |
 | T6 | **Manifest swap or rollback** | Instance silently runs a different or older manifest | Manifest is signed; its hash + version on-chain; rollback points explicit; mismatch blocks agent actions. |
 | T7 | **Chain halt or censorship** | Revocations, anchors and consent changes can't be written | Instance runs locally and queues chain writes (exit criterion E3); forced inclusion via L1 documented in the authority map. |
 | T8 | **Chain operator changes the rules or resets the chain** | Anchors vanish (testnet reset) or their guarantees weaken (upgrade) | Chain is a witness, not the store: instance keeps receipts and proofs off-chain; anchors can be re-posted elsewhere (exit criteria E1, E5). |
 | T9 | **Operator disappearance** (Firmamint Labs or a host) | Instance can't run, update or prove its history | Export manifest, data, keys and traces; restore under another operator; verify history against the chain (exit criterion E1). |
 | T10 | **Linking people across instances** | Same hash or DID used in two instances reveals a person | Per-instance salts; DIDs are random UUIDs (`did:firma:{uuid}`); no shared identifiers unless consented. |
+
+### T4 note: delete on revoke is auditable compliance, not enforcement (FM-43)
+
+A revoke stops future reads. For the copies B already received, A's manifest (schema v1) can ask, per data type,
+`on_revoke: "delete-received"` with `delete_within_anchors: N`. A grants such a type only to an instance whose
+on-chain manifest declares that it honours the rule. After the revoke, B deletes the copies it received under that
+consent and anchors a `federated-delete` trace. The trace subject is the hash of a deletion statement that holds only
+ids and hashes: the consent id, the data type, the hashes of the deleted records, their count and the revoke block.
+A checks that statement against B's anchored root and B's on-chain manifest key. It also checks that it covers every
+record hash A served under the consent. If no valid deletion is anchored within N of B's anchors after the revoke,
+A writes `federated-delete-overdue`.
+
+This is **not enforcement**. Nothing can stop B from keeping a copy outside the instance (an export, a screenshot,
+another system). The trace proves that B's instance deleted its stored copies; the overdue row makes a missing
+deletion visible. That is the same limit as a revoked verifiable credential: revocation stops future verification,
+not a copy already taken. Not carried over by an export / restore (FM-21), like the in-memory grants: the served
+hashes, owed deletions and the receiver's held-copy index.
 
 ## Open questions
 
