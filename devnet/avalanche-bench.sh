@@ -52,14 +52,20 @@ export FM_RPC="$RPC" FM_REGISTRY FM_ANCHOR FM_BENCH_PROFILE=avalanche-local FM_B
   FM_AVA_VERSIONS FM_AVA_SNOW FM_AVA_VALIDATORS_START
 
 log="$(mktemp -p "$REPO_DIR/theos-is" .work-bench-log.XXXXXX)"
+# No pipe to tee (FM-42 review): a process the run or the fault script leaves behind could hold a pipe open and hang
+# the step. The run writes to the log file; `tail --pid` shows it live and ends when the run's process ends.
 set +e
-timeout 5220 node dist/src/bench-run.js 2>&1 | tee "$log"
-code="${PIPESTATUS[0]}"
+timeout --kill-after=30 5220 node dist/src/bench-run.js </dev/null >"$log" 2>&1 &
+bench_pid=$!
+tail -n +1 --pid="$bench_pid" -f "$log"
+wait "$bench_pid"
+code=$?
 set -e
 unset FM_BENCH_KEYS
 
 # The validator set again at the end (review note b): a validator at balance 0 must not look like an F5b halt.
-if end_line="$(node dist/src/adapter/avalanche-prep.js validators "http://127.0.0.1:$RPC_PORT" "$SUBNET_ID" 2>&1 | tail -n 1)"; then
+# Bounded (FM-42 review): 60 s for the process, 20 s per P-Chain call inside it (PCHAIN_TIMEOUT_MS).
+if end_line="$(timeout --kill-after=10 60 node dist/src/adapter/avalanche-prep.js validators "http://127.0.0.1:$RPC_PORT" "$SUBNET_ID" </dev/null 2>&1 | tail -n 1)"; then
   end_ok=yes
 else
   end_ok=no

@@ -8,6 +8,11 @@
 # the RPC node's `info.peers`. "up" appends the mark {fault, how, start_unix_ms, end_unix_ms, observed_down,
 # observed_detail}; `observed_down` is true only if every sample saw the port closed and (after a 5 s grace for the
 # disconnect) no peer entry. Last stdout line: what it did. Local only (this runner's processes). F2 is the runner's gate.
+# Time caps (FM-42 review): the runner kills this script after 120 s (FAULT_CMD_TIMEOUT_MS), so "down" waits at most
+# 30 s for all nodes to stop and "up" at most 75 s for all nodes to answer, together, not per node. Every process this
+# script leaves running has stdin, stdout and stderr redirected, so none holds the runner's output open.
+# "up" also works after a "down" that was cut short (the runner's restore in its finally): it starts every node it
+# saved a command line for; without a start time it writes no mark.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/avalanche-env.sh"
 
@@ -51,18 +56,33 @@ if [ "$dir" = "down" ]; then
     readlink "/proc/$pid/cwd" >"$sd/$port.cwd"
     kill -TERM "$pid"
   done
-  for pn in "${targets[@]}"; do
-    port="${pn%%:*}"
-    for _ in $(seq 60); do [ -z "$(pid_on "$port")" ] && break; sleep 0.5; done
-    [ -z "$(pid_on "$port")" ] || { echo "avalanche-fault: node on port $port did not stop" >&2; exit 1; }
+  deadline=$(($(now_ms) + 30000))
+  while :; do
+    left=()
+    for pn in "${targets[@]}"; do port="${pn%%:*}"; [ -z "$(pid_on "$port")" ] || left+=("$port"); done
+    [ "${#left[@]}" = 0 ] && break
+    [ "$(now_ms)" -lt "$deadline" ] || { echo "avalanche-fault: node(s) on port ${left[*]} did not stop within 30 s" >&2; exit 1; }
+    sleep 0.5
   done
   now_ms >"$sd/start"
   setsid bash "${BASH_SOURCE[0]}" __watch "$sd/samples" "$rpcport" "${targets[@]}" </dev/null >/dev/null 2>&1 &
   echo $! >"$sd/watcher.pid"
 else
-  [ -f "$sd/start" ] || { echo "avalanche-fault: $fault was never stopped" >&2; exit 1; }
+  ls "$sd"/*.cmdline >/dev/null 2>&1 || { echo "avalanche-fault: $fault was never stopped" >&2; exit 1; }
   end="$(now_ms)"
-  kill "$(cat "$sd/watcher.pid")" 2>/dev/null || true
+  [ -f "$sd/watcher.pid" ] && kill "$(cat "$sd/watcher.pid")" 2>/dev/null || true
+  if [ ! -f "$sd/start" ]; then
+    # A "down" cut short: start what was stopped, no mark (the run already failed on the cut).
+    for f in "$sd"/*.cmdline; do
+      port="$(basename "$f" .cmdline)"
+      [ -n "$(pid_on "$port")" ] && continue
+      mapfile -d '' args <"$f"
+      (cd "$(cat "$sd/$port.cwd")" && setsid env -u FM_BENCH_KEYS -u FM_AVA_FUNDER_KEY "${args[@]}" </dev/null >>"$AVA_WORK/restart-$port.log" 2>&1 &)
+    done
+    rm -rf "$sd"
+    echo "restarted after a cut-short down"
+    exit 0
+  fi
   # The observation (§9.3: from what was seen, never assumed).
   start="$(cat "$sd/start")"
   total=0 port_open=0 listed=0 errs=0
@@ -84,10 +104,17 @@ else
   jq -nc --arg f "$fault" --arg how "SIGTERM to the avalanchego process of $ids (restart with the same command line)" \
     --argjson s "$start" --argjson e "$end" --argjson o "$observed" --arg d "$detail" \
     '{fault: $f, how: $how, start_unix_ms: $s, end_unix_ms: $e, observed_down: $o, observed_detail: $d}' >>"$marks"
-  for pn in "${targets[@]}"; do
-    port="${pn%%:*}"
-    for _ in $(seq 60); do [ -n "$(ava_node_id "$port")" ] && break; sleep 1; done
-    [ -n "$(ava_node_id "$port")" ] || echo "avalanche-fault: node on port $port not answering 60 s after the restart (see $AVA_WORK/restart-$port.log)" >&2
+  # Wait for all restarted nodes together, 75 s in all (each probe is capped at 5 s by ava_rpc).
+  deadline=$(($(now_ms) + 75000))
+  left=("${targets[@]}")
+  while [ "${#left[@]}" -gt 0 ] && [ "$(now_ms)" -lt "$deadline" ]; do
+    still=()
+    for pn in "${left[@]}"; do port="${pn%%:*}"; [ -n "$(ava_node_id "$port")" ] || still+=("$pn"); done
+    left=("${still[@]}")
+    [ "${#left[@]}" = 0 ] || sleep 1
+  done
+  for pn in "${left[@]}"; do
+    echo "avalanche-fault: node on port ${pn%%:*} not answering 75 s after the restart (see $AVA_WORK/restart-${pn%%:*}.log)" >&2
   done
   rm -rf "$sd"
 fi

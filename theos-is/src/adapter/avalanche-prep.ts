@@ -81,11 +81,15 @@ export function validatorRows(result: unknown): ValidatorRow[] {
   }));
 }
 
+/** One P-Chain call's cap (FM-42 review: the end-of-run validator check must not hang the job). */
+export const PCHAIN_TIMEOUT_MS = 20_000;
+
 async function pchain(uri: string, method: string, params: unknown): Promise<unknown> {
   if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(uri)) throw new Error("avalanche-prep: the P-Chain URI is not a plain 127.0.0.1 URL; refused");
   const res = await fetch(`${uri}/ext/bc/P`, {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    signal: AbortSignal.timeout(PCHAIN_TIMEOUT_MS),
   });
   const j = (await res.json()) as { result?: unknown; error?: { message?: string } };
   if (j.error || j.result === undefined) throw new Error(`avalanche-prep: ${method}: ${j.error?.message ?? "no result"}`);

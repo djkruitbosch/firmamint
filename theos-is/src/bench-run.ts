@@ -506,6 +506,8 @@ export async function runBench(env: NodeJS.ProcessEnv, log: (l: string) => void)
   const failures: string[] = [];
   const faultResults: FaultResult[] = [];
   const rates: { phase: string; rate: number }[] = [];
+  // Faults whose "down" was started and whose "up" has not finished: restored in the finally (FM-42 review).
+  const downed = new Set<string>();
   try {
     const warm = planPhase(seed, next, "warmup", profile.warmupRate, { count: WARMUP_OPS }, invalidCounter, batchCounter);
     next += warm.length;
@@ -534,6 +536,14 @@ export async function runBench(env: NodeJS.ProcessEnv, log: (l: string) => void)
     log(lg.error()!);
   } finally {
     running = false;
+    for (const f of [...downed]) {
+      try {
+        await inject(f, "up");
+        log(`bench: ${f} restored after the run stopped early`);
+      } catch (e) {
+        log(`bench: ${f} not restored after the run stopped early (${e instanceof Error && /^bench:/.test(e.message) ? e.message.replace(/^bench: /, "") : "error"})`);
+      }
+    }
     await Promise.allSettled(loops);
     await gate.close();
   }
@@ -575,12 +585,20 @@ export async function runBench(env: NodeJS.ProcessEnv, log: (l: string) => void)
   }
 
   async function inject(fault: string, dir: "down" | "up"): Promise<string> {
+    if (dir === "down") downed.add(fault);
     if (fault === "F2") {
       if (dir === "down") await gate.down(); else await gate.up();
+      if (dir === "up") downed.delete(fault);
       return "rpc gate (src/adapter/rpc-gate.ts) closed";
     }
     const cmd = need(env, "FM_BENCH_FAULT_CMD");
-    const out = execFileSync("bash", [cmd, fault, dir, marksFile], { encoding: "utf8", timeout: 120_000, stdio: ["ignore", "pipe", "inherit"] });
+    let out: string;
+    try {
+      out = execFileSync("bash", [cmd, fault, dir, marksFile], { encoding: "utf8", timeout: FAULT_CMD_TIMEOUT_MS, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "inherit"] });
+    } catch (e) {
+      throw faultCmdError(e, fault, dir);
+    }
+    if (dir === "up") downed.delete(fault);
     return out.trim().split("\n").pop() ?? fault;
   }
 
@@ -648,6 +666,19 @@ export async function runBench(env: NodeJS.ProcessEnv, log: (l: string) => void)
  * the runner already saw (a restarted node still catching up), `stale-state` when the node's own balance read says the
  * sender can pay, `no-answer` when either read got no answer (an outage: resend), else `real` (stays rejected).
  */
+/** The fault command's cap. devnet/avalanche-fault.sh bounds its own "down" and "up" paths below it (90 s). */
+export const FAULT_CMD_TIMEOUT_MS = 120_000;
+
+/** A failed or timed-out fault command as a safe `bench:` line (no output, paths or values of the command). */
+export function faultCmdError(e: unknown, fault: string, dir: "down" | "up", timeoutMs = FAULT_CMD_TIMEOUT_MS): Error {
+  const x = (e ?? {}) as { code?: unknown; signal?: unknown; status?: unknown };
+  const safe = /^F[0-9]+b?$/.test(fault) ? fault : "fault";
+  if (x.code === "ETIMEDOUT") return new Error(`bench: fault command ${safe} ${dir} timed out after ${Math.round(timeoutMs / 1000)} s`);
+  if (typeof x.status === "number") return new Error(`bench: fault command ${safe} ${dir} failed (exit ${x.status})`);
+  if (typeof x.signal === "string" && /^SIG[A-Z0-9]+$/.test(x.signal)) return new Error(`bench: fault command ${safe} ${dir} stopped by ${x.signal}`);
+  return new Error(`bench: fault command ${safe} ${dir} failed`);
+}
+
 export function fundsVerdict(o: { head: number | null; seen: number; balance: bigint | null; cost: bigint }): "stale-head" | "stale-state" | "no-answer" | "real" {
   if (o.head === null || o.balance === null) return "no-answer";
   if (o.seen >= 0 && o.head < o.seen) return "stale-head";
