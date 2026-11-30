@@ -47,3 +47,20 @@ nitro_sequencer_inbox() {
 nitro_inbox() {
   nitro_compose run --rm --no-deps --entrypoint sh poster -c "jq -r '.[0].rollup.inbox' /config/deployed_chain_info.json" | tail -n 1 | tr -d '\r\n'
 }
+
+# FM-48: the images that ran, for §8.6 provenance: every tag of every running container's image, unique, one line.
+# Not `docker compose images --format json` (its JSON shape differs between Compose versions and printed `unknown`
+# in the FM-47 run), and the image ids rather than the compose `image:` names, because the testnode re-tags the
+# pulled `offchainlabs/nitro-node:<tag>` as `nitro-node-dev-testnode`: both tags are listed. Fails (non-zero, reason
+# on stderr) when no container runs or docker fails, so the callers' `unknown` fallback stays for a real failure.
+nitro_images() {
+  local cids iids tags
+  cids="$(nitro_compose ps -q)" || return 1
+  [ -n "$cids" ] || { echo "nitro: no running testnode containers" >&2; return 1; }
+  # shellcheck disable=SC2086 # word splitting of the id lists is intended
+  iids="$(docker inspect --format '{{.Image}}' $cids | sort -u)" || return 1
+  # shellcheck disable=SC2086
+  tags="$(docker image inspect --format '{{range .RepoTags}}{{println .}}{{end}}' $iids | grep -v '^$' | sort -u | paste -sd' ' -)" || return 1
+  [ -n "$tags" ] || { echo "nitro: running images have no tags" >&2; return 1; }
+  printf '%s\n' "$tags"
+}

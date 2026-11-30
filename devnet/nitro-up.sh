@@ -37,4 +37,4 @@ echo "nitro testnode up (SIMULATED / PROTOTYPE, local only, Rollup + Ethereum DA
 echo "L1 chain id: $NITRO_L1_CHAIN_ID  rpc: $NITRO_L1_RPC  block: $(cast block-number --rpc-url "$NITRO_L1_RPC")"
 echo "L2 chain id: $NITRO_L2_CHAIN_ID  rpc: $NITRO_L2_RPC  block: $(cast block-number --rpc-url "$NITRO_L2_RPC")"
 echo "SequencerInbox (L1): $inbox"
-echo "images: $(nitro_compose images --format json 2>/dev/null | jq -r '[.[] | "\(.Repository):\(.Tag)"] | unique | join(" ")' 2>/dev/null || echo unknown)"
+echo "images: $(nitro_images || echo unknown)"
