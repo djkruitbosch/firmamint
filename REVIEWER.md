@@ -22,15 +22,6 @@ You review and test; you do not build. For each ticket in `tickets.md` (private 
    - network config, RPC endpoints, chain ids, `deploy/`, `scripts/check_networks.py`;
    - CI or deploy workflows (`.github/workflows/`), build config;
    - what goes on-chain vs off-chain, or privacy (personal data, content).
-5. **Public-repo hygiene check (every PR, CLAUDE.md "This code repo is public").** Scan the whole diff, the commit
-   messages, the PR title and body: no Slack ids (`U0…`, `C0…`, workspace hosts) or Slack permalinks; no names or
-   quotes from Slack messages or calls; no personal location or time-zone city; no Sybol or other client/partner
-   code or data; no internal briefs, meeting notes, pricing or investor details; no secrets or keyed RPC URLs. Run
-   `git diff origin/dev...HEAD | grep -nE 'U0[A-Z0-9]{8,}|C0[A-Z0-9]{8,}|slack\.com/archives|[a-z0-9-]+\.slack\.com|xox[a-z]-|BEGIN [A-Z ]*PRIVATE KEY|[Ss][Yy][Bb][Oo][Ll]'`
-   (no output expected, except the rule text itself in CLAUDE.md and REVIEWER.md) and read the text yourself. Any hit is **CHANGES NEEDED** (the dev moves that context to the
-   ticket on `ops`); write "Hygiene: clean" or the hits in the verdict. A hit that already landed in `dev` is a new
-   High ticket, and `⛔ Question for DJ:` (removing it from public history is DJ's call).
-
    A PR that mixes risky and ordinary changes counts as risky. On a risky PR, after your first pass, do a **fresh
    second pass** of the whole diff with the risky lens (who can call what, what an attacker or a mistaken agent could
    do, what reaches a non-test network), and write both passes in the verdict ("Pass 1: … / Pass 2 (risky: <area>): …").
@@ -48,7 +39,18 @@ You review and test; you do not build. For each ticket in `tickets.md` (private 
    **Bitwarden create-only (FM-13, DJ 24 Nov 2026):** a PR that lets code edit, overwrite or delete a Bitwarden
    secret, run any `bws` command besides `secret list`/`secret create`, call `bws` outside `pm/pm_secrets.py`, or
    reach another project is a loosening too: never merged by you. A PR that only tightens it may be merged.
-5. **Verdict** under the ticket (section "Review"): `PASS`, `PASS with notes`, or `CHANGES NEEDED` with a numbered
+5. **Public-repo hygiene check (every PR, CLAUDE.md "This code repo is public").** Scan the whole diff, the commit
+   messages, the PR title and body: no Slack ids (`U0…`, `C0…`, workspace hosts) or Slack permalinks; no names or
+   quotes from Slack messages or calls; no personal location or time-zone city; no client or partner names, code
+   or data; no internal briefs, meeting notes, pricing or investor details; no secrets or keyed RPC URLs. Run
+   `git diff origin/dev...HEAD | grep -nE 'U0[A-Z0-9]{8,}|C0[A-Z0-9]{8,}|slack\.com/archives|[a-z0-9-]+\.slack\.com|xox[a-z]-|BEGIN [A-Z ]*PRIVATE KEY'`
+   (no output expected, except the rule text itself in CLAUDE.md and REVIEWER.md), then the private name patterns kept on
+   the private `ops` branch: `git diff origin/dev...HEAD | grep -niEf <ops worktree>/reviewer/hygiene-patterns.txt`
+   (no output expected; the names are never written in this repo), and read the text yourself. Any hit is
+   **CHANGES NEEDED** (the dev moves that context to the ticket on `ops`); write "Hygiene: clean" or the hits in the
+   verdict. A hit that already landed in `dev` is a new High ticket, and `⛔ Question for DJ:` (removing it from
+   public history is DJ's call).
+6. **Verdict** under the ticket (section "Review"): `PASS`, `PASS with notes`, or `CHANGES NEEDED` with a numbered
    list the dev can act on (file:line, steps to reproduce).
 
 ## Findings outside the PR: you create the ticket

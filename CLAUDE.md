@@ -43,7 +43,7 @@ first ticket: `docs/plan.md` (scope, guardrails, on-chain vs off-chain) and the 
 - **This code repo is public: keep it clean** (DJ, 29 Nov 2026 via Noor, "yes to the split"). Nothing in code, docs,
   commit messages, PR titles, PR bodies or PR comments here may contain: Slack ids (user, channel, workspace) or Slack
   permalinks; names or quotes from Slack messages or calls (refer to "the team", "DJ" or a ticket number instead);
-  anyone's personal location or time zone city; Sybol code or any other client's or partner's code or data; internal
+  anyone's personal location or time zone city; any client's or partner's name, code or data; internal
   briefs, meeting notes, pricing or investor details; secrets or keyed RPC URLs. That context belongs in `tickets.md` and
   `pm/orders/` on the private `ops` branch, and the PR links the ticket number only.
 - No account creation, sign-ins, 2FA, payments or anything that costs money: those are DJ's. Stop and write
