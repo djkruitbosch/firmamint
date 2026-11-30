@@ -600,6 +600,68 @@ step runs only when the testnode step succeeded.
 - The senders hold devnet ETH moved from the testnode's funnel (`fundings.json`); on the OP devnet they were
   prefunded in genesis. Local only, no value either way.
 
+### 8.7 Results (A3)
+
+One run, so no comparison and no winner (§7.2); nothing here is set beside the OP numbers of §6.5 or the Avalanche
+numbers of §9.7. Every value cites its job: **[A3-job]** = job `arbitrum-local` 141687596006 of run
+[46371016303][a3-job], commit `62515f6`, run `arbitrum-local-20261130T071341`, 2026-11-30 from 07:13:41 UTC.
+SIMULATED / PROTOTYPE, local testnode only.
+
+"Artifact only" means the value is in the run's artifact `bench-a-arbitrum-local` (`summary.md`, `raw.csv`,
+`faults.jsonl`) and not in the job log; the cloud sandbox can't download artifacts, so those cells are filled from the
+artifact by hand, as for §6.5. The job summary carries the same `summary.md`.
+
+| | |
+|---|---|
+| Run | [A3-job]: `bench-a: passed (arbitrum-local)`, chain 412346 (L1 1337), 8 senders, seed `0x5c4c2799…` |
+| n | 1806 ops, 1772 valid measured [A3-job]; warm-up 20; `steady-1` 181, `steady-5` 602, `steady-20` 607 ops (incl. the planned invalid ops) [A3-job]. Per class: artifact only |
+| C1 accepted p50 / p95 / p99 | artifact only |
+| C2 included (soft confirmation) p50 / p95 / p99 | artifact only |
+| C3 batch posted on L1 p50 / p95 / p99 | artifact only |
+| C4 L1 finalized for that batch p50 / p95 / p99 | artifact only (or `C4 n/a` if the summary says the L1 had no finalized head, §8.2) |
+| Throughput per profile | artifact only |
+| Faults injected | 3 of 3 (F1, F2, F3) [A3-job]; the step would have failed on a fault not observed (§8.3) |
+| Parameters read | `confirmPeriodBlocks` and `maxTimeVariation()`: in the summary, artifact only; `maxTimeVariation` also in the F1b table below |
+| Versions that ran | testnode `3e2bbc2` (pinned in `nitro-env.sh`, §8.1 flags), node image `offchainlabs/nitro-node:v3.12.2-5f02f3f` (pulled in the log), `@arbitrum/nitro-contracts@3.2.0` (rollup creator build), Foundry v1.7.1 on the runner, Node 22 [A3-job]. `nitro-up.sh` printed `images: unknown`: its own image read failed, so the tag here is from the pull line, not from the script (follow-up in FM-47) |
+| Senders and funding | 8 senders topped up with devnet ETH from the testnode funnel (`fundings.json`, artifact only); FM-4 contracts on 412346: InstanceRegistry `0x75e0…3dc8`, AuditAnchor `0xf5ff…697e` [A3-job] |
+
+**Faults** (§8.3; the same columns as §6.3):
+
+| Id | Injected | What was observed | Recovery (`t_first_block` / `t_recover_included` / `t_recover_safe`) |
+|---|---|---|---|
+| F1 sequencer down | yes [A3-job] | artifact only | artifact only |
+| F1b delayed inbox during F1 | yes: one L2 tx sent through the L1 `Inbox` at L1 block 683 [A3-job] | Included on L2 by the sequencer from the delayed inbox after it came back: L2 block 1504, seen 409.1 s after the L1 send; no `forceInclusion` call [A3-job] | n/a (timing only, §8.3) |
+| F2 RPC down | yes [A3-job] | artifact only | artifact only |
+| F3 batch poster down | yes [A3-job] | artifact only | artifact only |
+
+F1b timing [A3-job]: window `delayBlocks` 5760 / `delaySeconds` 86400 (testnode default, never lowered), delay buffer
+on (`isDelayBufferable` true); `forceInclusion` would have been possible from L1 block 6443 (named, not waited for).
+The 409.1 s is the time until the runner's poll saw the receipt, after the 60 s outage and the sequencer's restart; it
+is not a force-inclusion delay.
+
+**Authority map (§8.4) as far as this run shows it.** The testnode deployed every contract with its own keys; we
+hold every role. Addresses are from the rollup creator's output in [A3-job] (deploy at L1 block 141), not from a later
+read:
+
+| Power | This run |
+|---|---|
+| Halt the chain / reorder or delay txs | The one `sequencer` container (no on-chain role); F1 showed the halt [A3-job] |
+| Censor a sender / forced inclusion | `SequencerInbox` proxy `0xE448…297f`: `delayBlocks` 5760, `delaySeconds` 86400, delay buffer on [A3-job] |
+| Upgrade the L1 contracts | `AdminProxy` `0x306B…592B` (proxy admin from the deploy output); its owner and the `UpgradeExecutor` roles: not read in this run |
+| Upgrade ArbOS / L2 parameters (`getAllChainOwners()`) | not read in this run |
+| Change the sequencer / batch poster | not read in this run (`isBatchPoster`, `batchPosterManager()`) |
+| Validators allow-list | not read in this run (`validatorWhitelistDisabled()`) |
+| Pause | not read in this run (`paused()`) |
+| Invalidate state / challenge rules | `RollupProxy` `0xeA0c…87C3`, `challengeManager` proxy `0xaDFC…A67C` [A3-job]; `confirmPeriodBlocks`: artifact only; `baseStake()`: not read |
+| Exit, if Firmamint Labs or the operator disappears | As §5, text |
+
+"Not read in this run" means no step of A3 reads it yet; the rows stay open for A5 rather than filled from the docs.
+
+**Limits printed with this result:** all of §8.6. In short: a local testnode on one CI runner with every role held
+by us; block times, the batch poster's 30 s `max-delay` and `confirmPeriodBlocks` are the testnode's; C2 by polling,
+not from the feed; F1 also stops the RPC (not the same experiment as the OP devnet's F1); full settlement named, never
+measured; F1b is timing, not a force-inclusion call; F4 and F6-F9 not run, F5 does not apply; testnet ETH, no value.
+
 [nt]: https://github.com/OffchainLabs/nitro-testnode/tree/3e2bbc2fae7cb4772ed3ad0ca872a5310511f28e
 [nc]: https://github.com/OffchainLabs/nitro-contracts/tree/2695e7b3e3f460531e2b77fed48a60561c54d90e
 [ad]: https://github.com/OffchainLabs/arbitrum-docs/tree/70c6d8ad7971d916caa0b93ea39119c7429a4dca
@@ -807,6 +869,65 @@ CLI's [`blockchain create` flags][cli-create-flags].
 - No parent-chain DA: the comparison with a rollup (§7.1) is about different security models, not one number.
 - F1 and F3 don't apply; F4 and F6-F9 are not run.
 - The P-Chain's continuous fee and validator balances are the local network's test values.
+
+### 9.7 Results (A4)
+
+One run, so no comparison and no winner (§7.2); this column stays separate from §6.5 and §8.7, and an Avalanche L1 is
+never presented as equivalent to a rollup (§7.1). Every value cites its job: **[A4-job]** = job `avalanche-local`
+141687596073 of run [46371016303][a4-job], commit `62515f6`, run `avalanche-local-20261130T070747`, 2026-11-30 from
+07:07:47 UTC. SIMULATED / PROTOTYPE, local network only.
+
+"Artifact only": as in §8.7, for the artifact `bench-a-avalanche-local` (`summary.md`, `raw.csv`, `faults.jsonl`,
+`validators-end.txt`, `state.json`).
+
+| | |
+|---|---|
+| Run | [A4-job]: `bench-a: passed (avalanche-local)`, chain 7311020, 8 senders, seed `0x5c4c2799…` |
+| n | 1960 ops, 1925 valid measured [A4-job]; warm-up 20; `steady-1` 181, `steady-5` 602, `steady-20` 607 ops (incl. the planned invalid ops) [A4-job]. Per class: artifact only |
+| C1 RPC accepted p50 / p95 / p99 | artifact only |
+| C2 included (preferred block) p50 / p95 / p99 | artifact only (or `C2 ≈ C3 at this resolution`, if the summary says so, §9.2) |
+| C3 = C4 accepted (Snowman finality) p50 / p95 / p99 | artifact only. **C3 = C4: same event, by definition** (single-decision finality, §9.2); one value, not a measured gap |
+| Throughput per profile | artifact only |
+| Faults injected | 3 of 3 (F2, F5, F5b) [A4-job] |
+| Validator set | 5 L1 validators, weight 100 each, balance 100000000 nAVAX each (local test value), checked at the start and again at the end: still 5 × 100 [A4-job] |
+| Consensus parameters | no `snow-*` flag on the 5 L1 nodes (command line and config file): node defaults K 20, α 15, β 20 [A4-job] |
+| Versions that ran | avalanche-cli 1.9.7, avalanchego 1.14.0, Subnet-EVM v0.8.0 (the L1's VM), from `avalanche --version` and the RPC node's `info.getNodeVersion` [A4-job] |
+| Senders and funding | 8 senders topped up with local test tokens from the ewoq account (`fundings.json`, artifact only); FM-4 contracts on 7311020: InstanceRegistry `0x7b49…13f9`, AuditAnchor `0x55a4…4a89` [A4-job] |
+
+**Faults** (§9.3; the same columns as §6.3, plus `t_recover_accepted` for A4):
+
+| Id | Injected | What was observed | Recovery (`t_first_block` / `t_recover_included` / `t_recover_accepted`) |
+|---|---|---|---|
+| F2 RPC down | yes [A4-job] | artifact only | artifact only |
+| F5 one validator down (1 of 5) | yes [A4-job] | artifact only (prediction, §9.3: blocks continue, acceptance slower) | artifact only |
+| F5b quorum lost (2 of 5) | yes [A4-job] | artifact only (prediction, §9.3: acceptance halts, then recovers after the restart) | artifact only; invalid ops with no outcome in the F5b window are listed in the summary's own line (§9.3), artifact only |
+
+The predictions are the ones written in §9.3 before the run; whether the run confirms or refutes them is read from
+the artifact, not assumed here.
+
+**Authority map (§9.4) as far as this run shows it.** We hold every role. Values are from the CLI's deploy output
+and the validator checks in [A4-job], not from a later read at a recorded height:
+
+| Power | This run |
+|---|---|
+| Halt the chain | Any > 25 % of the weight: here any 2 of the 5 validators (F5b) [A4-job] |
+| Censor a sender | The slot's proposer; the initial precompile configs list Warp only, so no tx allow list [A4-job] |
+| Forced inclusion path | None outside the L1 (text, §9.4) |
+| Change the validator set | PoA validator manager: proxy `0x0Fee…0000`, implementation `0x0C0D…0000` (v2.0.0 compatible PoA) [A4-job]; `owner()`: not read in this run |
+| Upgrade the validator manager | `ProxyAdmin` `0xa0Af…EF34`, deployed by the CLI's ewoq test account [A4-job]; `owner()`: not read in this run |
+| Fees, gas limit, mint, allow lists | No fee manager, native minter or allow-list precompile in the initial configs (Warp only) [A4-job] |
+| Upgrade the chain's rules | Each node's binary: avalanchego 1.14.0, Subnet-EVM v0.8.0 on all nodes [A4-job] |
+| Keep a validator active | 5 × balance 100000000 nAVAX at start and end (local test value) [A4-job] |
+| Reorder or delay txs | The slot's proposer (Subnet-EVM builder defaults; node config not printed) |
+| Exit, if Firmamint Labs or the operator disappears | As §5, text |
+
+**Limits printed with this result:** all of §9.6. In short: 5 validators and the primary network on one CI runner,
+so no real network latency between validators; all roles held by us; C1 is the RPC node's mempool, C2 one node's
+preferred block by polling; C3 = C4 by definition; node-default consensus parameters; no parent-chain DA; F1 and F3
+don't apply, F4 and F6-F9 not run; local test tokens, no value.
+
+[a3-job]: https://github.com/djkruitbosch/firmamint/actions/runs/46371016303/job/141687596006
+[a4-job]: https://github.com/djkruitbosch/firmamint/actions/runs/46371016303/job/141687596073
 
 [cli]: https://github.com/ava-labs/avalanche-cli/tree/b42b3eae19060f280c26da21c484b3a99a65d85d
 [cli-versions]: https://github.com/ava-labs/avalanche-cli/blob/b42b3eae19060f280c26da21c484b3a99a65d85d/versions/latest.json
