@@ -32,3 +32,20 @@ change if the contracts are swapped for EAS schemas + resolvers later.
 **Known limit.** `AuditAnchor.verifyTrace` takes a leaf hash. With sorted pairs, an inner node and a shorter proof
 also reach the root, so a verifier must compute the leaf from the trace itself (as `theos-is` `traceLeaf` does);
 a bare leaf hash from someone else proves nothing about a trace.
+
+## 2026-11-30 · FM-43: no Verifiable Credentials for federated data, for now
+
+**Question.** Could data shared between instances travel as a W3C Verifiable Credential with a revocation status
+(for example a Bitstring Status List), and would that add anything over the on-chain consent?
+
+**Answer.** Not now; it stays an option.
+- *Inside the federation (A → B) it adds nothing for deletion.* A status list, like `ConsentRevoked`, stops future
+  verification; it can't recall a copy B already holds. It would also be a second source of truth beside the
+  on-chain consent. Deletion of held copies is covered by delete on revoke (FM-43, `docs/threat-model.md` T4 note):
+  a traced, anchored and verifiable deletion, not an enforced one.
+- *It helps only outside the federation:* when B (or a person) shows the data to a third party who must check, offline
+  and without being an instance, that it is still valid.
+- *If that is ever wanted,* the credential's `credentialStatus` should point at the on-chain consent (the instance
+  ids and data type the registry already holds), not at a separate status list.
+
+**Revisit when** shared data must be presented to parties outside the federation.

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  MANIFEST_REQUIRED, TRACE_REQUIRED, TraceStore, canonicalJson, chainDid, didFromUuid, generateManifestKey,
+  MANIFEST_OPTIONAL, MANIFEST_REQUIRED, TRACE_REQUIRED, TraceStore, canonicalJson, chainDid, didFromUuid, generateManifestKey,
   hashCanonical, manifestHash, newDid, parseDid, signManifest, validateManifest, validateTrace, verifyManifest,
 } from "../src/index.js";
 import { sampleDraft, sampleManifest } from "./fixtures.js";
@@ -44,7 +44,7 @@ describe("instance manifest", () => {
   it("the JSON Schema and the validator require the same fields", () => {
     const s = schema("manifest.schema.json");
     expect(s.required).toEqual([...MANIFEST_REQUIRED]);
-    expect(Object.keys(s.properties)).toEqual([...MANIFEST_REQUIRED]);
+    expect(Object.keys(s.properties)).toEqual([...MANIFEST_REQUIRED, ...MANIFEST_OPTIONAL]);
     expect(s.properties.data_label.const).toBe("SIMULATED / PROTOTYPE");
   });
 

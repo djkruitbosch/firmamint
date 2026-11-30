@@ -386,7 +386,8 @@ export class EvmAdapter implements ChainAdapter {
     const id = await this.#resolve(instanceId);
     if (!id) return null;
     // An anchor never changes once set (BatchExists), so each batch is read from the chain once per session.
-    const key = `${id}|${hashString(batchId)}`;
+    // #name: a batch id read here is also known to events() from now on (FM-43: a sharer ranks a receiver's batch).
+    const key = `${id}|${this.#name(batchId)}`;
     let a = this.#session.anchors.get(key);
     if (!a) {
       this.#session.anchorReads++;
@@ -403,7 +404,8 @@ export class EvmAdapter implements ChainAdapter {
   async hasConsent(from: string, to: string, dataType: string): Promise<boolean> {
     const [f, t] = [await this.#resolve(from), await this.#resolve(to)];
     if (!f || !t) return false;
-    return (await this.#read("hasConsent", [f, t, hashString(dataType)])) as boolean;
+    // #name: a data type read here is also known to events() (FM-43: the receiver finds the ConsentRevoked event).
+    return (await this.#read("hasConsent", [f, t, this.#name(dataType)])) as boolean;
   }
 
   async isKeyRevoked(instanceId: string, key: KeyRef): Promise<boolean> {
