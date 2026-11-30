@@ -26,6 +26,8 @@ const INBOX = "0xff00000000000000000000000000000000215190";
 const hx = (b: Uint8Array) => `0x${Buffer.from(b).toString("hex")}`;
 const q = (n: number) => `0x${n.toString(16)}`;
 const z32 = `0x${"00".repeat(32)}`;
+/** Flip the low bit of a hex string's last byte, so the result always differs (an `ff` byte becomes `fe`). */
+const flipLastByte = (h: string) => `${h.slice(0, -2)}${(parseInt(h.slice(-2), 16) ^ 0x01).toString(16).padStart(2, "0")}`;
 
 /** A made-up block header over these raw txs (hash computed), plus the tx hashes as the RPC lists them. */
 function block(n: number, timestamp: number, raws: Hex[]): RawHeader & { transactions: string[] } {
@@ -155,6 +157,12 @@ describe("l1_inclusion offline proof (FM-31 part 3)", () => {
     expect(why).toEqual([`l1_inclusion: l1-inclusion: channel ${f.inc.channel_id} is not complete in the payloads`]);
   });
 
+  it("the node tamper always changes the node, also when its last byte is ff or 00 (FM-44)", () => {
+    expect(flipLastByte("0xabff")).toBe("0xabfe");
+    expect(flipLastByte("0xab00")).toBe("0xab01");
+    expect(flipLastByte("0xab0f")).toBe("0xab0e");
+  });
+
   it("refuses a tx not from the batcher, and a tx proof that doesn't lead to the header", () => {
     // Claim the non-batcher tx in block 9 (index 0) carries the frame.
     const noise = tampered((x) => { 
@@ -165,7 +173,10 @@ describe("l1_inclusion offline proof (FM-31 part 3)", () => {
     expect(noise).toEqual([expect.stringMatching(/L1 tx 0 \(0x[0-9a-f]{64}\): sender 0x[0-9a-f]{40} is not the batcher/)]);
     const otherBatcher = tampered((x) => { x.batcher = f.other.address.toLowerCase(); });
     expect(otherBatcher).toEqual([expect.stringMatching(/L1 tx 0 \(0x[0-9a-f]{64}\): sender 0x[0-9a-f]{40} is not the batcher/)]);
-    const node = tampered((x) => { const n = x.l1_txs[1]!.proof[0]!; x.l1_txs[1]!.proof[0] = `${n.slice(0, -2)}ff`; });
+    // Flip the low bit of the root node's last byte (XOR 0x01), so the node always changes: the old fixed `ff` was a
+    // no-op when the random fixture's byte was already `ff` (FM-44).
+    const node = tampered((x) => { x.l1_txs[1]!.proof[0] = flipLastByte(x.l1_txs[1]!.proof[0]!); });
+    expect(flipLastByte(p.l1_txs[1]!.proof[0]!)).not.toBe(p.l1_txs[1]!.proof[0]);
     expect(node).toEqual(["l1_inclusion: L1 tx 1: tx proof does not lead from the header's transactionsRoot to this tx"]);
   });
 
