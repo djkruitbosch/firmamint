@@ -6,8 +6,14 @@
 #   L1 lighthouse v7.0.1 (official sigp image; it has no minimal-spec build, so the L1 uses the mainnet preset),
 #   L2 op-geth v1.101503.4 (the Isthmus release paired with op-node v1.13.x).
 # Bump them together, and only with a green `op-devnet` check.
-# Kept small on purpose: no blockscout, no tx fuzzer, no challengers, no supervisor, no conductor.
+# Kept small on purpose: no blockscout, no tx fuzzer, no challengers, no supervisor, no conductor, and no
+# observability stack (FM-46): the package default provisions prometheus + grafana (and a grizzly dashboard upload
+# task), which no devnet check reads and whose container start timed out on a CI runner. Turned off as the
+# optimism-package 1.4.0 README "Observability" section shows (`observability: enabled: false`); with it off,
+# src/observability/observability.star `launch()` returns before prometheus/grafana.
 optimism_package:
+  observability:
+    enabled: false
   chains:
     firmamint:
       participants:
