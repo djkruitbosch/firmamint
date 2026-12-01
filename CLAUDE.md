@@ -1,4 +1,4 @@
-# Firmamint build ground (djkruitbosch/firmamint-auto)
+# Firmamint build ground (code: djkruitbosch/firmamint, public; coordination: djkruitbosch/firmamint-auto `ops`, private)
 
 The Firmamint build ground (D-20261123-71, DJ 23 Nov 2026): the OP Stack proof and the THEOS-IS Settlemint seams are
 built here as tickets, reviewed by a second Claude agent and deployed only to **testnets** (a local OP devnet and OP
@@ -23,7 +23,7 @@ first ticket: `docs/plan.md` (scope, guardrails, on-chain vs off-chain) and the 
   up and marked **SIMULATED / PROTOTYPE**. On-chain: hashes only, never content or personal data.
 - **Claude only.** No Codex, no other model or AI service, no outside review bots. The Claude reviewer is the only
   review (DJ, 23 Nov 2026).
-- **Nothing outside this repo and its three Slack channels.** Agents never post in #engineering or any other
+- **Nothing outside these two repos (firmamint, firmamint-auto `ops`) and the three Slack channels.** Agents never post in #engineering or any other
   Firmamint channel, never DM, never mail, and never post at all before DJ's bot step and his "go" (FM-6).
 - **OP Stack only** (DJ, 24 Nov 2026, D-20261124-93: "on firmamint, don't work on the other chains as of now. once
   we have the op stuff ready, i want to make sure we are 100% aligned"). Agents build, test and deploy only on the OP
@@ -40,6 +40,12 @@ first ticket: `docs/plan.md` (scope, guardrails, on-chain vs off-chain) and the 
 - **Stop and align after the milestone.** When "two instances, one exit" passes on OP Sepolia (FM-24), nobody starts
   a next phase or new scope. The reviewer writes a short review for DJ under FM-24 as "⛔ Question for DJ:" covering
   what works, what is proven, open risks and proposed next steps. Then wait for DJ's answer via Noor.
+- **This code repo is public: keep it clean** (DJ, 29 Nov 2026 via Noor, "yes to the split"). Nothing in code, docs,
+  commit messages, PR titles, PR bodies or PR comments here may contain: Slack ids (user, channel, workspace) or Slack
+  permalinks; names or quotes from Slack messages or calls (refer to "the team", "DJ" or a ticket number instead);
+  anyone's personal location or time zone city; any client's or partner's name, code or data; internal
+  briefs, meeting notes, pricing or investor details; secrets or keyed RPC URLs. That context belongs in `tickets.md` and
+  `pm/orders/` on the private `ops` branch, and the PR links the ticket number only.
 - No account creation, sign-ins, 2FA, payments or anything that costs money: those are DJ's. Stop and write
   "⛔ Question for DJ: <page, what to click>".
 - **Bitwarden: create only** (DJ, 24 Nov 2026, D-20261124-35: "keep write plus that rule"). The agents' token can
@@ -48,18 +54,21 @@ first ticket: `docs/plan.md` (scope, guardrails, on-chain vs off-chain) and the 
   another project, unless a Noor order from DJ names that secret and the action. `pm_secrets.py` enforces this in
   code (FM-13). Never print or log a secret value.
 
-## Branches
+## Two repos, two branches (the split, DJ 29 Nov 2026)
 
-| Branch | What | Who writes |
+| Repo · branch | What | Who writes |
 |---|---|---|
-| `dev` | **The build = testnet.** Default branch and base of every PR. | The reviewer merges PRs after PASS. Nobody pushes to it directly. |
-| `ops` | **Coordination:** `tickets.md`, `pm/orders/`, `pm/state/`, `dev/state/`, `reviewer/state/`. No code. | Every agent pushes here directly (pull before, push after). |
+| **djkruitbosch/firmamint** (public) · `dev` | **The build = testnet.** Default branch and base of every PR. All code PRs and GitHub Actions runs are here. | The reviewer merges PRs after PASS. Nobody pushes to it directly. |
+| **djkruitbosch/firmamint-auto** (private) · `ops` | **Coordination:** `tickets.md`, `pm/orders/`, `pm/state/`, `dev/state/`, `reviewer/state/`, plus the private agent files `CLOUD.md`, `pm/` (PM.md, pm_secrets.py, setup-cloud.sh, slack.py) and `scripts/runlog.py`. No code PRs. | Every agent pushes here directly (pull before, push after). |
 
-There is no `main` and no release: nothing here goes to production. If one is ever wanted, that is DJ's decision
-and a new ticket.
+`firmamint-auto`'s own `dev` branch is frozen at `01ec87c` (the snapshot the public repo started from); no new PRs
+there. There is no `main` and no release: nothing here goes to production.
 
-Checkouts: Mac `/Users/dj/develop/firmalabs/firmamint-auto` (`dev`) and `/Users/dj/develop/firmalabs/firmamint-ops`
-(worktree on `ops`). Cloud runs: `/home/user/firmamint-auto` and `git fetch origin ops && git worktree add /home/user/firmamint-ops ops`.
+Checkouts: Mac `/Users/dj/develop/firmalabs/firmamint` (code, `dev`) and `/Users/dj/develop/firmalabs/firmamint-ops`
+(worktree on firmamint-auto `ops`). Cloud runs: `/home/user/firmamint` (code) and `/home/user/firmamint-auto` with the
+worktree `/home/user/firmamint-ops` on `ops` (`git -C /home/user/firmamint-auto fetch -q origin ops && git -C
+/home/user/firmamint-auto worktree add -f /home/user/firmamint-ops ops`). Paths `pm/...` and `CLOUD.md` below mean
+the copies in `/home/user/firmamint-ops`.
 
 | Folder | What |
 |---|---|
@@ -68,7 +77,7 @@ Checkouts: Mac `/Users/dj/develop/firmalabs/firmamint-auto` (`dev`) and `/Users/
 | `devnet/` | Scripts and notes to run a local OP Stack devnet. |
 | `deploy/` | Testnet deploy scripts and `networks.json` (allow-listed chains only). |
 | `docs/` | Plan, threat model, exit criteria, authority maps, decision notes. |
-| `CLAUDE.md`, `REVIEWER.md`, `CLOUD.md`, `pm/`, `scripts/`, `.github/` | Agent setup and tools (lane `ops`). |
+| `CLAUDE.md`, `REVIEWER.md`, `scripts/`, `.github/` | Agent rules and tools (lane `ops`); `CLOUD.md` and `pm/` are on the private `ops` branch. |
 
 ## The loop (dev ⇄ review), as in WOVN
 
@@ -102,8 +111,10 @@ Checkouts: Mac `/Users/dj/develop/firmalabs/firmamint-auto` (`dev`) and `/Users/
 
 ## GitHub: REST only, one action per command
 
-- `gh api repos/djkruitbosch/firmamint-auto/...` (REST). Not `gh pr ...`, `gh issue ...` or GraphQL (the cloud proxy
-  blocks GraphQL). The command table is in `CLOUD.md`, part C.
+- `gh api repos/djkruitbosch/firmamint/...` (REST) for PRs, checks, runs and merges; `firmamint-auto` only for
+  `ops` pushes and its `pm-order` issues. Not `gh pr ...`, `gh issue ...` or GraphQL (the cloud proxy blocks GraphQL).
+  The command table is in `CLOUD.md`, part C.
+- PR numbers restarted at #1 in the public repo: in tickets write `firmamint#<n>` for those, `#<n>` stays the old repo.
 - Run each GitHub write (PR, comment, label, merge) as its own short command; never chain it after other work.
   Edit files with the editor tools, not with scripts in a shell command.
 - If a command waits for approval: write "⛔ Question for DJ:" in the ticket and carry on.

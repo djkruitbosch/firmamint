@@ -45,7 +45,11 @@ jobs:
       - id: f
         # Only HEAD^1..HEAD is diffed: right for the reviewer's squash merges (one commit per merge). A push with
         # several commits would miss the earlier ones; dev takes squash merges only.
+        # A commit without a parent (the first commit of a repo, e.g. the public snapshot) requests no run.
         run: |
+          if ! git rev-parse -q --verify HEAD^1 >/dev/null; then
+            echo "  first commit (no parent): no run requested"; exit 0
+          fi
           changed="$(git diff --name-only HEAD^1 HEAD)"
           echo "$changed" | sed 's/^/  /'
           if echo "$changed" | grep -Eq '^deploy/milestone-op-sepolia\.(sh|run)$'; then
