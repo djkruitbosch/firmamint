@@ -28,7 +28,9 @@ export function finishIfDone(l: Settleable, nowMono: number): void {
   else if (s === "timeout") {
     const early = l.row.timeout_clock === "C1" || l.row.timeout_clock === "C2";
     l.done = !early || l.row.seen_unix_ms !== undefined || nowMono - l.tSubmitMono > SEEN_WATCH_MS;
-  } else if (l.row.finalized_ms !== undefined) l.done = true;
+  } else if (l.row.finalized_ms !== undefined && (s === "success" || s === "reverted")) l.done = true;
+  // A C4 op with no receipt yet (still `pending`) stays open: the runner fetches its receipt again (FM-42 review 04:10:
+  // before, such an op was marked done and kept `pending` past closeOpen()).
 }
 
 export interface SettleDeps {

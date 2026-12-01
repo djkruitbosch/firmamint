@@ -212,14 +212,39 @@ export function faultResult(rows: readonly Row[], mark: FaultMark | undefined, o
   return base;
 }
 
-export interface InvalidCheck { kind: string; planned: number; handled: number; mismatches: string[] }
+export interface InvalidCheck {
+  kind: string; planned: number; handled: number; mismatches: string[];
+  /** F5b only (§9.3): invalid ops sent while acceptance was halted that never got an outcome; an F5b result, not a mismatch. */
+  f5b_halted: string[];
+}
 
-export function invalidCheck(rows: readonly Row[]): InvalidCheck[] {
+/** The F5b halt window for the invalid-op check: from the "down" mark to the recovery window after the "up" mark. */
+export interface HaltWindow { start_unix_ms: number; end_unix_ms: number }
+
+/** Statuses that mean "no outcome yet" (the chain did not decide), as opposed to a wrong outcome. */
+const NO_OUTCOME = new Set(["timeout", "error", "pending"]);
+
+const opLine = (r: Row) => `op ${r.op_index} (${r.phase}): ${r.status}${r.error_class ? ` (${r.error_class})` : ""}`;
+
+/**
+ * Each invalid op must end as planned (reject → `rejected`, revert → `reverted`). The one exception (FM-42 review
+ * 04:10, §9.3): an invalid op of phase `fault-F5b` sent inside the halt (`f5b` window, up to the 180 s recovery window
+ * after the restart) that ends with no outcome (timeout / error) is listed in `f5b_halted`. A wrong outcome there, and
+ * any mismatch in any other phase, stays a mismatch.
+ */
+export function invalidCheck(rows: readonly Row[], f5b?: HaltWindow): InvalidCheck[] {
   const want: Record<string, string> = { "invalid-reject": "rejected", "invalid-revert": "reverted" };
+  const inHalt = (r: Row) => {
+    if (!f5b || r.phase !== "fault-F5b") return false;
+    const t = num(r.t_submit_unix_ms);
+    return t !== null && t >= f5b.start_unix_ms && t <= f5b.end_unix_ms + RECOVERY_WINDOW_MS && NO_OUTCOME.has(String(r.status));
+  };
   return Object.entries(want).map(([kind, status]) => {
     const rs = rows.filter((r) => r.intended === kind);
-    const bad = rs.filter((r) => r.status !== status);
-    return { kind, planned: rs.length, handled: rs.length - bad.length, mismatches: bad.map((r) => `op ${r.op_index}: ${r.status}`) };
+    const off = rs.filter((r) => r.status !== status);
+    const halted = off.filter(inHalt);
+    const bad = off.filter((r) => !inHalt(r));
+    return { kind, planned: rs.length, handled: rs.length - off.length, mismatches: bad.map(opLine), f5b_halted: halted.map(opLine) };
   });
 }
 
@@ -302,6 +327,7 @@ export function clockLabels(profile: string): { c2: string; c3: string; c4: stri
 
 export function buildSummary(
   rows: readonly Row[], header: SummaryHeader, rates: readonly { phase: string; rate: number }[], faults: FaultResult[],
+  f5b?: HaltWindow,
 ): Summary {
   const measured = rows.filter((r) => r.phase !== "warmup");
   const phases = [...new Set(measured.map((r) => String(r.phase)))];
@@ -321,7 +347,7 @@ export function buildSummary(
     schema: "firmamint.bench-a-summary/v0", data_label: DATA_LABEL, header,
     latency,
     rates: rates.map((r) => phaseRate(rows, r.phase, r.rate)),
-    invalid: invalidCheck(measured),
+    invalid: invalidCheck(measured, f5b),
     fees,
     cost_per_1000_useful_wei: all.mean_total_wei === "-" ? "-" : String(BigInt(all.mean_total_wei) * 1000n),
     faults,
@@ -351,6 +377,8 @@ export function summaryMarkdown(s: Summary): string {
   }
   L.push("**Invalid operations (1 %, on purpose)**", "", "| kind | planned | handled correctly | mismatches |", "|---|---|---|---|");
   for (const i of s.invalid) L.push(`| ${i.kind} | ${i.planned} | ${i.handled} | ${i.mismatches.join("; ") || "none"} |`);
+  const halted = s.invalid.flatMap((i) => i.f5b_halted.map((x) => `${x} [${i.kind}]`));
+  if (halted.length) L.push("", `Invalid ops sent during the F5b halt with no outcome (an F5b fault result, §9.3, not a mismatch): ${halted.join("; ")}.`);
   L.push("", `Observations: ${s.obs_check}.`, "");
   L.push("**Fees (testnet wei, useful ops; structure, not a price)**", "", "| class | n | p50 total | mean total | mean L2 exec | mean L1 data | mean operator |", "|---|---|---|---|---|---|---|");
   for (const f of s.fees) L.push(`| ${f.op_class} | ${f.n} | ${f.p50_total_wei} | ${f.mean_total_wei} | ${f.mean_l2_wei} | ${f.mean_l1_wei} | ${f.mean_operator_wei} |`);

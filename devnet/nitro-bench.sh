@@ -38,7 +38,7 @@ rm -rf "$OUT"
 mkdir -p "$OUT"
 jq '{chain_id: 412346, note: "devnet ETH from the testnode funnel, local only (SIMULATED / PROTOTYPE)", fundings}' <<<"$prep" >"$OUT/fundings.json"
 # The image tags the testnode actually ran (§8: recorded; a different tag is a reviewed PR).
-FM_BENCH_IMAGES="nitro-testnode@${NITRO_TESTNODE_COMMIT:0:7} $(nitro_compose images --format json 2>/dev/null | jq -r '[.[] | "\(.Repository):\(.Tag)"] | unique | join(" ")' 2>/dev/null || echo unknown)"
+FM_BENCH_IMAGES="nitro-testnode@${NITRO_TESTNODE_COMMIT:0:7} $(nitro_images || echo unknown)"
 export FM_RPC="$NITRO_L2_RPC" FM_L1_RPC="$NITRO_L1_RPC" FM_REGISTRY FM_ANCHOR FM_ARB_SEQUENCER_INBOX \
   FM_BENCH_PROFILE=arbitrum-local FM_BENCH_OUT="$OUT" FM_BENCH_FAULT_CMD="$DEVNET_DIR/nitro-fault.sh" FM_BENCH_IMAGES
 

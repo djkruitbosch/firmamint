@@ -6,8 +6,17 @@
 #   L1 lighthouse v7.0.1 (official sigp image; it has no minimal-spec build, so the L1 uses the mainnet preset),
 #   L2 op-geth v1.101503.4 (the Isthmus release paired with op-node v1.13.x).
 # Bump them together, and only with a green `op-devnet` check.
-# Kept small on purpose: no blockscout, no tx fuzzer, no challengers, no supervisor, no conductor.
+# Kept small on purpose: no blockscout, no tx fuzzer, no challengers, no supervisor, no conductor, and no Grafana
+# dashboard upload (FM-46). The package's observability stack stays on (prometheus + grafana): in optimism-package
+# 1.4.0 `observability.enabled: false` drops the services' metrics ports while op-batcher still registers a metrics
+# job, so the Starlark fails (`key "metrics" not in dict`). Only the dashboards are skipped: with
+# `grafana_params.dashboard_sources: []` (src/package_io/input_parser.star replaces the default list),
+# src/observability/grafana/grafana_launcher.star `provision_dashboards()` returns early, so there is no grizzly
+# `run_sh` task (its container start timed out on a CI runner). No devnet check reads the dashboards.
 optimism_package:
+  observability:
+    grafana_params:
+      dashboard_sources: []
   chains:
     firmamint:
       participants:
