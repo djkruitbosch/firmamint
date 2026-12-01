@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   DATA_LABEL, Instance, canonicalJson, federatedRead, manifestHash, newDid, sha256, simulatedHuman, verifyManifest,
   verifyBundleOffline, newChainKey,
-  type ChainAdapter, type ChainKey, type Hex32, type InstanceChainKeys,
+  type ChainAdapter, type ChainKey, type Hex32, type InstanceChainKeys, type ManifestFederation,
 } from "../src/index.js";
 import { sampleDraft } from "./fixtures.js";
 
@@ -263,6 +263,44 @@ export function instanceSuite(label: string, fresh: () => Promise<InstanceHarnes
       } finally {
         rmSync(root2, { recursive: true, force: true });
       }
+    }, 120_000);
+
+    it("delete on revoke: C grants D, D reads, C revokes, D deletes and anchors it, C verifies (FM-43, E2)", async () => {
+      const human = simulatedHuman(newDid()); // a SIMULATED human who approves the manifest upgrades
+      const operatorC = newDid(); // a SIMULATED human operator of C
+      const type = "water-readings";
+      const value = "SIMULATED-water-reading-fm43";
+      const C = await Instance.create({ root, connect: h.connect, name: "Instance C", agentRole: "steward-agent", dataTypes: [type] });
+      const D = await Instance.create({ root, connect: h.connect, name: "Instance D", agentRole: "ledger-agent", dataTypes: ["harvest-logs"] });
+      const plan: [Instance, ManifestFederation][] = [
+        [C, { on_revoke: [{ data_type: type, rule: "delete-received", delete_within_anchors: 2 }], honours_on_revoke: [] }],
+        [D, { on_revoke: [], honours_on_revoke: ["delete-received"] }],
+      ];
+      for (const [i, federation] of plan) {
+        const next = i.signManifestDraft(i.draftManifestUpgrade({ version: "1.1.0", changes: { federation } }));
+        expect((await i.upgradeManifest(i.agentDid, next, (p) => human.approve(p))).status).toBe("done");
+        expect(await i.verifyOnChain()).toBe(true);
+      }
+      C.putData(type, { simulated: true, value });
+      expect(await C.grantConsent(operatorC, D.id, type)).toMatchObject({ status: "refused", reason: "peer-manifest-not-verified" });
+      expect((await C.grantConsent(operatorC, D.id, type, { peerManifest: D.signedManifest })).status).toBe("done");
+      expect((await federatedRead(D, C, type)).status).toBe("read");
+      expect(D.readReceivedData(C.id, type)).toHaveLength(1);
+      expect((await C.revokeConsent(operatorC, D.id, type)).status).toBe("done");
+
+      const del = await D.deleteOnRevoke();
+      expect(del.map((d) => d.status)).toEqual(["deleted"]);
+      expect(D.readReceivedData(C.id, type)).toEqual([]);
+      expect((await D.anchor())?.anchored).toBe(true);
+      const proof = D.federatedDeletionProof(C.id, type);
+      expect(proof).not.toBeNull();
+      expect(JSON.stringify(proof)).not.toContain(value);
+      expect((await C.verifyFederatedDelete(proof!)).status).toBe("verified");
+      expect(await C.checkFederatedDeletes()).toEqual([]);
+      expect(C.traces.rows().at(-1)?.action).toBe("verify.federated-delete");
+      expect(JSON.stringify(await C.chain.events())).not.toContain(value);
+      console.log(`[FM-43 ${label}] revoke block ${del[0]!.status === "deleted" ? del[0]!.deletion.revoke_block : "-"}, `
+        + `deletion ${proof!.trace.firmamint_attestation_id}: verified on C`);
     }, 120_000);
 
     it("bad options are refused", async () => {

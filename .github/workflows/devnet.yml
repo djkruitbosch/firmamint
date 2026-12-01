@@ -159,3 +159,67 @@ jobs:
       - name: Stop the Nitro testnode
         if: always()
         run: bash devnet/nitro-down.sh
+
+  # FM-42 part 2b, benchmark A4 (docs/benchmark-a.md §9): a local Avalanche network with a sovereign Subnet-EVM L1,
+  # 5 validators of weight 100, chain id 7311020, at the pinned versions of §9 (avalanche-cli 1.9.7, avalanchego
+  # v1.14.0, subnet-evm v0.8.0). Local only: no Fuji, no C-Chain, no public Avalanche host; the only downloads are the
+  # pinned GitHub releases. Only the CLI's public local test key and Foundry's public test words, never printed.
+  avalanche-local:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120 # network + L1 up (~10 min) + the A4 step (100 min cap, below)
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: recursive, fetch-depth: 2 } # depth 2: HEAD^1 = the PR's base, for the filter below
+      - name: A4 files changed? (FM-42, CI minutes; A4 runs only then, not on docs/benchmark-a.md alone)
+        id: bench
+        run: |
+          changed="$(git diff --name-only HEAD^1 HEAD)"
+          echo "$changed" | sed 's/^/  /'
+          if echo "$changed" | grep -Eq '^(devnet/avalanche-[^/]*\.sh|theos-is/src/adapter/(avalanche-clocks|avalanche-prep|rpc-gate)\.ts|theos-is/src/bench/.*|theos-is/src/bench-run\.ts|\.github/workflows/devnet\.yml)$'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"; echo "A4 files changed: A4 runs"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"; echo "no A4 files changed: A4 skipped"
+          fi
+      - uses: foundry-rs/foundry-toolchain@v1
+        if: ${{ steps.bench.outputs.run == 'true' }}
+        with: { version: v1.7.1 } # bump together with scripts/install-foundry.sh
+      - uses: actions/setup-node@v4
+        if: ${{ steps.bench.outputs.run == 'true' }}
+        with: { node-version: 22 }
+      - name: Install theos-is
+        if: ${{ steps.bench.outputs.run == 'true' }}
+        working-directory: theos-is
+        run: npm ci --no-audit --no-fund
+      - name: Start the local Avalanche network and the L1 (pinned versions; prints ids, validators, versions)
+        id: up
+        if: ${{ steps.bench.outputs.run == 'true' }}
+        timeout-minutes: 20
+        run: bash devnet/avalanche-up.sh
+      - name: Benchmark A4, Avalanche L1 and faults F2/F5/F5b (FM-42; summary on the run page)
+        if: ${{ !cancelled() && steps.bench.outputs.run == 'true' && steps.up.outcome == 'success' }}
+        # bench-a `timeout 5220` s (A1's caps, §6.4) + contracts build and prep: 100 min, so avalanche-bench.sh always
+        # gets to write the job summary before the step is cut.
+        timeout-minutes: 100
+        env:
+          NODE_OPTIONS: --max-old-space-size=2048
+          FM_COMMIT: ${{ github.event.pull_request.head.sha }}
+        run: bash devnet/avalanche-bench.sh
+      - name: Upload benchmark A4 raw CSV and summary (artifact bench-a-avalanche-local)
+        if: ${{ !cancelled() && steps.bench.outputs.run == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-a-avalanche-local
+          path: |
+            theos-is/.work-bench-a/raw.csv
+            theos-is/.work-bench-a/faults.jsonl
+            theos-is/.work-bench-a/summary.md
+            theos-is/.work-bench-a/summary.json
+            theos-is/.work-bench-a/fundings.json
+            theos-is/.work-bench-a/validators-end.txt
+            devnet/.work-avalanche/state.json
+          if-no-files-found: warn
+          include-hidden-files: true
+          retention-days: 30
+      - name: Stop the local Avalanche network
+        if: always()
+        run: bash devnet/avalanche-down.sh

@@ -15,6 +15,7 @@
     "l1-inclusion": "tsc -p tsconfig.json && node dist/src/l1-inclusion-run.js",
     "e11": "tsc -p tsconfig.json && node dist/src/e11-run.js",
     "bench-a": "tsc -p tsconfig.json && node dist/src/bench-run.js",
+    "avalanche-prep": "tsc -p tsconfig.json && node dist/src/adapter/avalanche-prep.js",
     "nitro-prep": "tsc -p tsconfig.json && node dist/src/adapter/nitro-prep.js"
   },
   "devDependencies": {

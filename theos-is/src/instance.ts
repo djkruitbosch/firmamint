@@ -7,6 +7,8 @@
 //     manifests.jsonl every signed manifest so far, oldest first (append-only; each links to the one before)
 //     traces.jsonl    the instance's append-only trace store (one JSON line per trace, never rewritten)
 //     data/<type>.jsonl  its own SIMULATED data, one append-only file per data type in the manifest
+//     received/<from>/<type>.jsonl  copies read from another instance under a delete-on-revoke consent (FM-43);
+//                     deleted when that consent is revoked (src/federation.ts), apart from the instance's own data
 //     anchors.jsonl   the anchoring queue (FM-18, src/anchor-loop.ts): sealed batches (trace ids, leaf hashes, root)
 //                     and which of them are anchored; append-only, so batches survive a chain outage on disk
 // Federation (FM-20, src/federation.ts): a human grants / revokes another instance read access to one data type on
@@ -18,7 +20,7 @@
 // manifest's hash + version go through the ChainAdapter: never the manifest, traces or data.
 
 import { buildInclusion } from "./inclusion.js";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ANCHOR_QUEUE_FILE, AnchorLoop, verifyTraceOnChain, type AnchoredBatch, type SealedBatch } from "./anchor-loop.js";
 import { chainKeyFromPrivateKey, newChainKey, type ChainKey } from "./adapter/keys.js";
@@ -27,18 +29,22 @@ import { canonicalJson, hashCanonical, type Hex32 } from "./canonical.js";
 import { isFirmaDid, newDid, type FirmaDid } from "./did.js";
 import { DATA_LABEL } from "./label.js";
 import {
-  MANIFEST_SCHEMA_ID, checkManifestUpgrade, exportManifestPrivateKey, generateManifestKey, manifestHash,
-  manifestKeyFromPrivate, signManifest, signWithManifestKey, verifyManifest, verifyManifestKeySignature,
-  type InstanceManifest, type ManifestKeyPair, type ManifestUpgradeProblem, type SignedManifest,
+  MANIFEST_SCHEMA_ID, MANIFEST_SCHEMA_ID_V1, ON_REVOKE_DELETE_RECEIVED, checkManifestUpgrade, exportManifestPrivateKey,
+  generateManifestKey, honoursOnRevoke, manifestHash, manifestKeyFromPrivate, onRevokeRule, signManifest, signWithManifestKey, verifyManifest, verifyManifestKeySignature,
+  type InstanceManifest, type ManifestFederation, type ManifestKeyPair, type ManifestUpgradeProblem,
+  type OnRevokeRule, type SignedManifest,
 } from "./manifest.js";
 import { approvalHash, checkHumanApproval, policyGate, type HumanApproval, type RefusalReason } from "./agent.js";
 import {
-  CONSENT_GRANT, CONSENT_REVOKE, FEDERATED_READ, FEDERATION_REQUEST_SCHEMA_ID, FEDERATION_RESPONSE_SCHEMA_ID,
-  consentSubject, federationRequestHash, federationResponseHash, newFederationRequest,
-  type ConsentRefusal, type ConsentResult, type FederatedReadResult, type FederationResponse,
-  type ServeRefusal, type ServeResult, type SignedFederationRequest,
+  CONSENT_GRANT, CONSENT_REVOKE, FEDERATED_DELETE, FEDERATED_DELETE_OVERDUE, FEDERATED_DELETE_SCHEMA_ID,
+  FEDERATED_READ, FEDERATION_REQUEST_SCHEMA_ID, FEDERATION_RESPONSE_SCHEMA_ID,
+  consentSubject, federatedDeletionHash, federatedRecordHash, federationRequestHash, federationResponseHash,
+  newFederationRequest,
+  type ConsentRefusal, type ConsentResult, type DeleteOnRevokeResult, type DeletionRefusal, type DeletionVerifyResult,
+  type FederatedDeletion, type FederatedReadResult, type FederationResponse, type ServeRefusal, type ServeResult,
+  type SignedFederatedDeletion, type SignedFederationRequest,
 } from "./federation.js";
-import { TraceStore, type TraceDraft, type TraceEvent } from "./trace.js";
+import { TraceStore, validateTrace, type TraceDraft, type TraceEvent } from "./trace.js";
 import {
   BundleError, EXPORT_SCHEMA_ID, L1_PUBLICATION_NOTE, L1_REFERENCE_NOTE, bundleHash, verifyBundleOffline,
   type AnchorReceipt, type ExportBody, type ExportBundle,
@@ -117,6 +123,8 @@ export interface ManifestChanges {
   /** Only additions: an upgrade never drops a data type (checkManifestUpgrade). */
   data_types?: string[];
   policy?: InstanceManifest["policy"];
+  /** FM-43: delete-on-revoke rules; setting it moves the manifest to schema v1. */
+  federation?: ManifestFederation;
 }
 
 /** A proposed manifest upgrade, waiting for a human approval (FM-19). Hashes and versions only. */
@@ -181,6 +189,17 @@ export class Instance {
   readonly #grants = new Map<string, { by: FirmaDid; grantHash: Hex32 }>();
   /** Request ids this instance has answered (served or refused), so a request can't be replayed. */
   readonly #seenRequests = new Set<string>();
+  /** FM-43, sharer side: hashes of the records served per `<to>/<type>` since the grant (in memory, like #grants). */
+  readonly #sent = new Map<string, Set<Hex32>>();
+  /** FM-43, sharer side: deletions owed after a revoke, per `<to>/<type>`. */
+  readonly #owedDeletes = new Map<string, {
+    consent_id: Hex32; to: string; data_type: string; revoke_block: number; within: number; hashes: Hex32[];
+    status: "pending" | "verified" | "overdue";
+  }>();
+  /** FM-43, receiver side: copies held under a delete-on-revoke consent, per `<from>/<type>`. */
+  readonly #received = new Map<string, { from: string; data_type: string; rule: OnRevokeRule; hashes: Set<Hex32> }>();
+  /** FM-43, receiver side: the deletions done, per `<from>/<type>`, newest last. */
+  readonly #deletions = new Map<string, { deletion: FederatedDeletion; trace_id: string }[]>();
 
   private constructor(a: {
     id: string; dir: string; chain: ChainAdapter; keys: InstanceChainKeys; manifestKey: ManifestKeyPair;
@@ -276,7 +295,8 @@ export class Instance {
   //          4. the new owner revokes the old anchor key, then sets a fresh one (so the old one can't anchor, E7);
   //          5. the files are written and a `restore.instance` row is traced; the caller then anchors a new batch.
   //          A step already done on the chain (a restore run that stopped half-way) is not repeated.
-  // Not carried over: the in-memory federation grants and seen request ids (FM-20) and the halt flag; the new
+  // Not carried over: the in-memory federation grants and seen request ids (FM-20), the delete-on-revoke state (FM-43:
+  // served hashes, owed deletions, received copies under received/) and the halt flag; the new
   // operator grants consent again if needed.
 
   /**
@@ -563,6 +583,7 @@ export class Instance {
       ...(c.workflows !== undefined ? { workflows: c.workflows } : {}),
       ...(c.data_types !== undefined ? { data_types: c.data_types } : {}),
       ...(c.policy !== undefined ? { policy: c.policy } : {}),
+      ...(c.federation !== undefined ? { schema: MANIFEST_SCHEMA_ID_V1, federation: c.federation } : {}),
       version: a.version,
       issued_at: a.issuedAt ?? this.#clock().toISOString(),
       previous_manifest_hash: manifestHash(this.#signed.manifest),
@@ -678,8 +699,9 @@ export class Instance {
   // ---- Federation consent and reads (FM-20, docs/plan.md milestone step 4); the flow is in src/federation.ts ----
 
   /** A human grants instance `to` read access to one data type of this instance: `grantConsent` with the owner key. */
-  grantConsent(by: FirmaDid, to: string, dataType: string): Promise<ConsentResult> {
-    return this.#consent(CONSENT_GRANT, by, to, dataType);
+  grantConsent(by: FirmaDid, to: string, dataType: string, opts: { peerManifest?: SignedManifest } = {})
+    : Promise<ConsentResult> {
+    return this.#consent(CONSENT_GRANT, by, to, dataType, opts.peerManifest);
   }
 
   /** A human revokes that consent: `revokeConsent` with the owner key. Works while halted. */
@@ -687,8 +709,10 @@ export class Instance {
     return this.#consent(CONSENT_REVOKE, by, to, dataType);
   }
 
-  async #consent(action: typeof CONSENT_GRANT | typeof CONSENT_REVOKE, by: FirmaDid, to: string, dataType: string)
-    : Promise<ConsentResult> {
+  async #consent(
+    action: typeof CONSENT_GRANT | typeof CONSENT_REVOKE, by: FirmaDid, to: string, dataType: string,
+    peerManifest?: SignedManifest,
+  ): Promise<ConsentResult> {
     const agent = this.isAgent(by);
     const subject = consentSubject(this.id, to, dataType);
     const draft = (gate: "allow" | "deny", rule: string): TraceDraft => ({
@@ -700,6 +724,13 @@ export class Instance {
       : to === this.id ? "same-instance"
       : !this.#signed.manifest.data_types.includes(dataType) ? "data-type-not-held" : null;
     if (refused) return { status: "refused", reason: refused, trace: this.record(draft("deny", refused)) };
+    // FM-43: a type with an on-revoke rule is granted only to an instance whose on-chain manifest honours it.
+    const rule = onRevokeRule(this.#signed.manifest, dataType);
+    if (action === CONSENT_GRANT && rule) {
+      const peer: ConsentRefusal | null = !(await this.#peerManifestOnChain(to, peerManifest)) ? "peer-manifest-not-verified"
+        : !honoursOnRevoke(peerManifest!.manifest, rule.rule) ? "peer-does-not-honour-on-revoke" : null;
+      if (peer) return { status: "refused", reason: peer, trace: this.record(draft("deny", peer)) };
+    }
     let receipt;
     try {
       const a = { from: this.id, to, dataType };
@@ -710,8 +741,20 @@ export class Instance {
       return { status: "refused", reason, trace: this.record(draft("deny", reason)) };
     }
     const trace = this.record(draft("allow", "human-consent-decision"));
-    if (action === CONSENT_GRANT) this.#grants.set(`${to}/${dataType}`, { by, grantHash: hashCanonical(trace) });
-    else this.#grants.delete(`${to}/${dataType}`);
+    const key = `${to}/${dataType}`;
+    if (action === CONSENT_GRANT) this.#grants.set(key, { by, grantHash: hashCanonical(trace) });
+    else {
+      this.#grants.delete(key);
+      // FM-43: what was served under this consent is now owed a deletion, if the type has a rule.
+      const sent = [...(this.#sent.get(key) ?? [])].sort();
+      this.#sent.delete(key);
+      if (rule && sent.length) {
+        this.#owedDeletes.set(key, {
+          consent_id: subject, to, data_type: dataType, revoke_block: receipt.block, within: rule.delete_within_anchors,
+          hashes: sent, status: "pending",
+        });
+      }
+    }
     return { status: "done", receipt, trace };
   }
 
@@ -772,6 +815,10 @@ export class Instance {
       from_instance: this.id, to_instance: req.from_instance, data_type: req.data_type,
       records: this.readStoredData(req.data_type),
     };
+    const sentKey = `${req.from_instance}/${req.data_type}`;
+    const sent = this.#sent.get(sentKey) ?? new Set<Hex32>();
+    for (const r of response.records) sent.add(federatedRecordHash(r));
+    this.#sent.set(sentKey, sent);
     const trace = this.record({
       actor_did: this.agentDid, actor_kind: "agent", action: `serve.${FEDERATED_READ}`,
       subject_hash: federationResponseHash(response), policy: { gate: "allow", rule: "consent-on-chain" },
@@ -801,11 +848,184 @@ export class Instance {
       && r.to_instance === this.id && r.data_type === req.data_type && Array.isArray(r.records)
       && await this.#verifyPeer(req.to_instance, served.response.manifest, r, served.response.signature);
     if (!ok) return refuse("response-not-verified");
+    // FM-43: under a delete-on-revoke rule the copy is kept apart from the instance's own data, so it can be deleted.
+    const rule = onRevokeRule(served.response.manifest.manifest, r.data_type);
+    if (rule) this.#storeReceived(r.from_instance, r.data_type, rule, r.records);
     const trace = this.record({
       actor_did: req.requester_did, actor_kind, action: FEDERATED_READ, subject_hash: federationResponseHash(r),
       policy: { gate: "allow", rule: "consent-on-chain" }, approval: noApproval,
     });
     return { status: "read", records: structuredClone(r.records), trace, served };
+  }
+
+  /** A peer's signed manifest is valid, for that instance, and the one the chain holds as its current manifest. */
+  async #peerManifestOnChain(instanceId: string, sm: SignedManifest | undefined): Promise<boolean> {
+    if (!sm || !verifyManifest(sm) || sm.manifest.instance_id !== instanceId) return false;
+    const rec = await this.chain.getInstance(instanceId);
+    return rec !== null && rec.manifestHash === manifestHash(sm.manifest);
+  }
+
+  // ---- Delete on revoke (FM-43); the flow is in src/federation.ts ----
+
+  #receivedFile(from: string, dataType: string): string {
+    return join(this.dir, "received", from, `${dataType}.jsonl`);
+  }
+
+  #storeReceived(from: string, dataType: string, rule: OnRevokeRule, records: Record<string, unknown>[]): void {
+    const key = `${from}/${dataType}`;
+    const held = this.#received.get(key) ?? { from, data_type: dataType, rule, hashes: new Set<Hex32>() };
+    held.rule = rule;
+    mkdirSync(join(this.dir, "received", from), { recursive: true, mode: 0o700 });
+    for (const rec of records) {
+      const h = federatedRecordHash(rec);
+      if (held.hashes.has(h)) continue;
+      held.hashes.add(h);
+      appendFileSync(this.#receivedFile(from, dataType), `${canonicalJson(rec)}\n`);
+    }
+    this.#received.set(key, held);
+  }
+
+  /** Receiver side: the copies held under a delete-on-revoke consent from `from` (parsed, for tests and checks). */
+  readReceivedData(from: string, dataType: string): Record<string, unknown>[] {
+    const f = this.#receivedFile(from, dataType);
+    if (!existsSync(f)) return [];
+    return readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);
+  }
+
+  /**
+   * Receiver side, run by the instance's agent (e.g. on every loop tick): for each consent it holds copies under with
+   * a delete-on-revoke rule, read the chain; if the consent is gone, delete the copies and trace `federated-delete`.
+   * While halted nothing is deleted (a `halted.federated-delete` row); the sharer will then see it as overdue.
+   */
+  async deleteOnRevoke(): Promise<DeleteOnRevokeResult[]> {
+    const out: DeleteOnRevokeResult[] = [];
+    let events: Awaited<ReturnType<ChainAdapter["events"]>> | null = null;
+    for (const [key, held] of [...this.#received]) {
+      if (held.hashes.size === 0 || held.rule.rule !== ON_REVOKE_DELETE_RECEIVED) continue;
+      if (await this.chain.hasConsent(held.from, this.id, held.data_type)) continue;
+      const consent_id = consentSubject(held.from, this.id, held.data_type);
+      const noApproval = { required: false, approver_did: null, approval_hash: null };
+      if (this.#halted) {
+        out.push({ status: "halted", trace: this.record({
+          actor_did: this.agentDid, actor_kind: "agent", action: `halted.${FEDERATED_DELETE}`, subject_hash: consent_id,
+          policy: { gate: "deny", rule: "runtime-halted" }, approval: noApproval,
+        }) });
+        continue;
+      }
+      events ??= await this.chain.events();
+      const revoke = events.filter((e) => e.name === "ConsentRevoked" && e.args.from === held.from
+        && e.args.to === this.id && e.args.dataType === held.data_type).at(-1);
+      if (!revoke) continue; // no revoke event (yet) on this adapter's view: try again on the next tick
+      const record_hashes = [...held.hashes].sort();
+      const deletion: FederatedDeletion = {
+        schema: FEDERATED_DELETE_SCHEMA_ID, data_label: DATA_LABEL, consent_id, from_instance: held.from,
+        to_instance: this.id, data_type: held.data_type, record_hashes, count: record_hashes.length,
+        revoke_block: revoke.block,
+      };
+      rmSync(this.#receivedFile(held.from, held.data_type), { force: true });
+      this.#received.delete(key);
+      const trace = this.record({
+        actor_did: this.agentDid, actor_kind: "agent", action: FEDERATED_DELETE, subject_hash: federatedDeletionHash(deletion),
+        policy: { gate: "allow", rule: "on-revoke-delete-received" }, approval: noApproval,
+      });
+      this.#deletions.set(key, [...(this.#deletions.get(key) ?? []), { deletion, trace_id: trace.trace_id }]);
+      out.push({ status: "deleted", deletion: structuredClone(deletion), trace });
+    }
+    return out;
+  }
+
+  /**
+   * Receiver side: the signed proof of the latest deletion of copies from `from` for `dataType`, once its trace is
+   * anchored (null before that, or if there was no deletion). Ids and hashes only.
+   */
+  federatedDeletionProof(from: string, dataType: string): SignedFederatedDeletion | null {
+    const d = this.#deletions.get(`${from}/${dataType}`)?.at(-1);
+    if (!d) return null;
+    const trace = this.#traces.get(d.trace_id);
+    const att = this.#traces.attestation(d.trace_id);
+    if (!trace || !att) return null;
+    const deletion = structuredClone(d.deletion);
+    return {
+      deletion, trace, attestation: structuredClone(att) as SignedFederatedDeletion["attestation"],
+      manifest: structuredClone(this.#signed), signature: signWithManifestKey({ deletion, trace }, this.#manifestKey),
+    };
+  }
+
+  /** Sharer side: the deletions owed after a revoke and their state (ids and hashes; a copy). */
+  owedDeletions(): { consent_id: Hex32; to: string; data_type: string; revoke_block: number; within: number;
+    count: number; status: "pending" | "verified" | "overdue" }[] {
+    return [...this.#owedDeletes.values()].map(({ hashes, ...o }) => ({ ...o, count: hashes.length }));
+  }
+
+  /** B's anchors (batch id and block) after `block`, oldest first, from the chain's events. */
+  async #anchorsAfter(instanceId: string, block: number): Promise<{ batchId: string; block: number }[]> {
+    return (await this.chain.events())
+      .filter((e) => e.name === "BatchAnchored" && e.args.instanceId === instanceId && e.block > block)
+      .map((e) => ({ batchId: String(e.args.batchId), block: e.block }));
+  }
+
+  /**
+   * Sharer side: check a receiver's deletion proof (see src/federation.ts) and trace `verify.federated-delete` or
+   * `refuse.federated-delete`. Only hashes are compared; the statement never holds content.
+   */
+  async verifyFederatedDelete(proof: SignedFederatedDeletion): Promise<DeletionVerifyResult> {
+    const d = proof?.deletion;
+    const noApproval = { required: false, approver_did: null, approval_hash: null };
+    const subject = hashCanonical(d ?? null);
+    const refuse = (reason: DeletionRefusal): DeletionVerifyResult => ({ status: "refused", reason, trace: this.record({
+      actor_did: this.agentDid, actor_kind: "agent", action: `refuse.${FEDERATED_DELETE}`, subject_hash: subject,
+      policy: { gate: "deny", rule: reason }, approval: noApproval,
+    }) });
+    if (!d || d.schema !== FEDERATED_DELETE_SCHEMA_ID || d.data_label !== DATA_LABEL || typeof d.to_instance !== "string"
+      || typeof d.data_type !== "string" || !Array.isArray(d.record_hashes) || !Number.isSafeInteger(d.revoke_block)
+      || !proof.trace || !proof.attestation) {
+      return refuse("deletion-invalid");
+    }
+    if (d.from_instance !== this.id || d.to_instance === this.id) return refuse("wrong-instance");
+    const owed = this.#owedDeletes.get(`${d.to_instance}/${d.data_type}`);
+    if (!owed || owed.status === "verified") return refuse("no-revoke-pending");
+    if (!(await this.#peerManifestOnChain(d.to_instance, proof.manifest))
+      || !verifyManifestKeySignature({ deletion: d, trace: proof.trace }, proof.signature, proof.manifest.signature.public_key)) {
+      return refuse("signer-not-verified");
+    }
+    const t = proof.trace;
+    if (validateTrace(t).length || t.instance_id !== d.to_instance || t.action !== FEDERATED_DELETE
+      || t.subject_hash !== federatedDeletionHash(d) || d.consent_id !== owed.consent_id
+      || d.revoke_block !== owed.revoke_block) {
+      return refuse("trace-mismatch");
+    }
+    if (!(await this.chain.verifyTrace(t, proof.attestation))) return refuse("not-anchored");
+    const anchors = await this.#anchorsAfter(d.to_instance, owed.revoke_block);
+    const at = anchors.findIndex((a) => a.batchId === proof.attestation.batch_id);
+    if (at < 0 || at >= owed.within) return refuse("anchored-too-late");
+    const listed = new Set(d.record_hashes);
+    if (d.count !== d.record_hashes.length || listed.size !== d.record_hashes.length
+      || owed.hashes.some((h) => !listed.has(h))) {
+      return refuse("hashes-incomplete");
+    }
+    owed.status = "verified";
+    return { status: "verified", trace: this.record({
+      actor_did: this.agentDid, actor_kind: "agent", action: `verify.${FEDERATED_DELETE}`, subject_hash: subject,
+      policy: { gate: "allow", rule: "deletion-verified" }, approval: noApproval,
+    }) };
+  }
+
+  /**
+   * Sharer side, run on every loop tick: each owed deletion still pending once the receiver has anchored N batches
+   * after the revoke gets a `federated-delete-overdue` row (deny/deletion-overdue, subject = the consent id).
+   */
+  async checkFederatedDeletes(): Promise<Readonly<TraceEvent>[]> {
+    const out: Readonly<TraceEvent>[] = [];
+    for (const owed of this.#owedDeletes.values()) {
+      if (owed.status !== "pending") continue;
+      if ((await this.#anchorsAfter(owed.to, owed.revoke_block)).length < owed.within) continue;
+      owed.status = "overdue";
+      out.push(this.record({
+        actor_did: this.agentDid, actor_kind: "agent", action: FEDERATED_DELETE_OVERDUE, subject_hash: owed.consent_id,
+        policy: { gate: "deny", rule: "deletion-overdue" }, approval: { required: false, approver_did: null, approval_hash: null },
+      }));
+    }
+    return out;
   }
 
   /**

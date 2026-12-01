@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "firmamint.manifest/v0",
+  "$id": "firmamint.manifest/v1",
   "title": "THEOS-IS instance manifest (SIMULATED / PROTOTYPE)",
-  "description": "Kept off-chain in the instance's own storage; only sha256(canonical JSON) and the version go on-chain. Signed with Ed25519 over the canonical JSON (src/manifest.ts).",
+  "description": "Kept off-chain in the instance's own storage; only sha256(canonical JSON) and the version go on-chain. Signed with Ed25519 over the canonical JSON (src/manifest.ts). Schema v1 (FM-43) = v0 plus the required `federation` field (delete-on-revoke); a v0 manifest has no `federation`.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -10,7 +10,7 @@
     "agents", "workflows", "data_types", "policy", "previous_manifest_hash"
   ],
   "properties": {
-    "schema": { "const": "firmamint.manifest/v0" },
+    "schema": { "enum": ["firmamint.manifest/v0", "firmamint.manifest/v1"] },
     "data_label": { "const": "SIMULATED / PROTOTYPE" },
     "instance_id": { "$ref": "#/$defs/uuid" },
     "version": { "$ref": "#/$defs/semver" },
@@ -49,8 +49,33 @@
         "human_approval_required_for": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/slug" } }
       }
     },
-    "previous_manifest_hash": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/hex32" }] }
+    "previous_manifest_hash": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/hex32" }] },
+    "federation": {
+      "description": "FM-43, v1 only: delete-on-revoke. on_revoke: per data type of this instance (must be in data_types, at most once), what a receiver does when the consent is revoked. honours_on_revoke: the rules this instance honours as a receiver.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["on_revoke", "honours_on_revoke"],
+      "properties": {
+        "on_revoke": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["data_type", "rule", "delete_within_anchors"],
+            "properties": {
+              "data_type": { "$ref": "#/$defs/slug" },
+              "rule": { "const": "delete-received" },
+              "delete_within_anchors": { "type": "integer", "minimum": 1, "maximum": 1000 }
+            }
+          }
+        },
+        "honours_on_revoke": { "type": "array", "uniqueItems": true, "items": { "const": "delete-received" } }
+      }
+    }
   },
+  "if": { "properties": { "schema": { "const": "firmamint.manifest/v1" } } },
+  "then": { "required": ["federation"] },
+  "else": { "not": { "required": ["federation"] } },
   "$defs": {
     "uuid": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$" },
     "semver": { "type": "string", "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$" },
