@@ -7,8 +7,10 @@ engineering work on testnets; not a chain selection, not deployed software._
 
 "Firmamint exists to make sovereignty portable. It must never make sovereignty dependent on Firmamint." Evidence
 over claims. OP Stack is built "all the way" first (DJ, 23 Nov 2026); everything sits behind a chain adapter.
-**OP Stack only** for now (DJ, 24 Nov 2026, D-20261124-93): no work on other chains. Whether there is ever a
-comparison is DJ's decision after the milestone review.
+**OP Stack, Arbitrum and Avalanche, testnets only** (DJ, 23 Dec 2026, D-20261223-10, FM-49; lifts the 24 Nov 2026
+"OP Stack only" rule, D-20261124-93): the same contracts and milestone harness may run on OP Sepolia, Arbitrum
+Sepolia (421614) and Avalanche Fuji (43113), behind the same chain adapter. The workstream A comparison names no
+winner; a chain choice stays DJ's decision.
 
 ## On-chain vs off-chain
 
@@ -33,7 +35,8 @@ Rule: no content and no personal data on-chain, ever; only hashes (salted when a
 
 ## Guardrails
 
-- Testnets only (Anvil, local OP devnet, Sepolia, OP Sepolia); no value; no FIRMA/FIG.
+- Testnets only (Anvil, the local devnets, Sepolia, OP Sepolia, Arbitrum Sepolia, Avalanche Fuji); never a mainnet;
+  no value beyond testnet faucets; no FIRMA/FIG.
 - Synthetic data only, marked SIMULATED / PROTOTYPE.
 - A policy gate before every agent action; human approval for anything that leaves an instance; no agent approves its
   own high-impact action.

@@ -15,8 +15,10 @@ first ticket: `docs/plan.md` (scope, guardrails, on-chain vs off-chain) and the 
 ## Hard limits (never)
 
 - **Testnets only.** Allowed networks: local Anvil (31337), a local OP Stack devnet (its chain ids are added to
-  `scripts/check_networks.py` by FM-5), Sepolia (11155111) and OP Sepolia (11155420). **Never a mainnet**: no
-  Ethereum, OP Mainnet, Base, Arbitrum, Avalanche or any other production chain, by script, RPC, wallet or browser.
+  `scripts/check_networks.py` by FM-5), the workstream A local devnets (`BENCHMARK_LOCAL_CHAIN_IDS`), Sepolia
+  (11155111), OP Sepolia (11155420), Arbitrum Sepolia (421614) and Avalanche Fuji (43113) (FM-49). **Never a
+  mainnet**: no Ethereum, OP Mainnet, Base, Arbitrum One, Arbitrum Nova, Avalanche C-Chain or any other production
+  chain, by script, RPC, wallet or browser.
 - **No value.** No real funds, no tokens with value, **no FIRMA or FIG**, no bridges to a mainnet, no faucets that ask
   for a mainnet balance. The testnet deployer key is a fresh key used for testnets only.
 - **No real data.** No real water rights, gold, asset records, personal data or community data. Test data is made
@@ -25,18 +27,15 @@ first ticket: `docs/plan.md` (scope, guardrails, on-chain vs off-chain) and the 
   review (DJ, 23 Nov 2026).
 - **Nothing outside these two repos (firmamint, firmamint-auto `ops`) and the three Slack channels.** Agents never post in #engineering or any other
   Firmamint channel, never DM, never mail, and never post at all before DJ's bot step and his "go" (FM-6).
-- **OP Stack only** (DJ, 24 Nov 2026, D-20261124-93: "on firmamint, don't work on the other chains as of now. once
-  we have the op stuff ready, i want to make sure we are 100% aligned"). Agents build, test and deploy only on the OP
-  Stack: Anvil for tests, the local OP devnet, OP Sepolia, and Sepolia only as OP's L1. No tickets, research,
-  benchmarks, adapters, configs or chain ids for any other chain (Arbitrum, Avalanche or others, testnets included),
-  and no "later" tickets for them, until DJ says otherwise.
-  **One exception, workstream A benchmarking only** (DJ, 28 Nov 2026 via Noor, `pm/orders/2026-11-29-QA1-QA2.md` on
-  `ops`: Q-A1 yes, Q-A2 (a); FM-40): agents may add Arbitrum and Avalanche for the workstream A benchmark, on **local
-  devnets only** (a local Nitro testnode, Rollup mode with Ethereum DA; a local Avalanche network with a Subnet-EVM
-  L1): spec sections, clock modules, devnet scripts, configs and the local chain ids in `scripts/check_networks.py`
-  (`BENCHMARK_LOCAL_CHAIN_IDS`). Only the devnets' own prefunded dev keys; no funded keys, faucets or accounts. The
-  OP Stack stays the only build and deploy target (THEOS-IS seams, workstream B, deploys). Public testnets of other
-  chains (Arbitrum Sepolia 421614, Fuji 43113) and all mainnets stay forbidden.
+- **Three chains, testnets only** (DJ, 23 Dec 2026, D-20261223-10, FM-49; this lifts the 24 Nov 2026 "OP Stack
+  only" rule, D-20261124-93). The OP Stack, Arbitrum and Avalanche are all in scope: agents may build, test and
+  deploy on Anvil, the local devnets (the local OP devnet; for workstream A also the local Nitro testnode and the
+  local Avalanche Subnet-EVM L1, FM-40), Sepolia (as the L1 of OP Sepolia and Arbitrum Sepolia), OP Sepolia,
+  Arbitrum Sepolia and Avalanche Fuji. Only testnet faucet funds; funding a deployer and any account are DJ's steps.
+  Every mainnet of these chains (Ethereum, OP Mainnet, Base, Arbitrum One, Arbitrum Nova, Avalanche C-Chain) and
+  every other chain stay forbidden; a new chain or chain id is a loosening (REVIEWER.md step 4).
+  The workstream A benchmark (FM-40, `pm/orders/2026-11-29-QA1-QA2.md` on `ops`) stays on its local devnets only,
+  with the devnets' own prefunded dev keys; its local chain ids stay in `BENCHMARK_LOCAL_CHAIN_IDS`.
 - **Stop and align after the milestone.** When "two instances, one exit" passes on OP Sepolia (FM-24), nobody starts
   a next phase or new scope. The reviewer writes a short review for DJ under FM-24 as "⛔ Question for DJ:" covering
   what works, what is proven, open risks and proposed next steps. Then wait for DJ's answer via Noor.

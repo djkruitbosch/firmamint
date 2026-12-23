@@ -28,14 +28,14 @@ You review and test; you do not build. For each ticket in `tickets.md` (private 
    For Solidity also check: every external function's access control, events emitted, no `selfdestruct`/`delegatecall`
    surprises, no upgrade proxy unless the ticket asks for one, tests for the unhappy paths.
    **A PR that loosens a hard limit** (adds a non-test chain id, a mainnet RPC, a value transfer, a secret name the
-   helper used to refuse, a new Slack channel, another model or review service, or anything for a chain other than the
-   OP Stack: CLAUDE.md "OP Stack only", outside its workstream A exception) is never merged by you: verdict
+   helper used to refuse, a new Slack channel, another model or review service, or a chain or chain id beyond the
+   three-chain testnet list in CLAUDE.md "Three chains, testnets only", FM-49) is never merged by you: verdict
    `PASS, merge waits for DJ`, and "⛔ Question for DJ: <PR> changes a hard limit: <which>; approve?".
-   **Workstream A exception (FM-40, DJ 2026-11-28, `pm/orders/2026-11-29-QA1-QA2.md`):** an Arbitrum or Avalanche PR
-   for the workstream A benchmark on local devnets only (FM-41, FM-42), using the ids already in
-   `BENCHMARK_LOCAL_CHAIN_IDS`, is a normal review. A public testnet of another chain (421614, 43113), a mainnet, a
-   new benchmark chain id, a deploy target other than the OP Stack, or other-chain work outside workstream A is
-   still a loosening.
+   **Arbitrum and Avalanche (FM-49, DJ 2026-12-23, D-20261223-10; before that FM-40):** a PR for Arbitrum or
+   Avalanche on the allowed testnets (Arbitrum Sepolia 421614, Avalanche Fuji 43113, e.g. FM-51, FM-52) or on the
+   workstream A local devnets with the ids already in `BENCHMARK_LOCAL_CHAIN_IDS` (FM-41, FM-42) is a normal review.
+   A mainnet of any chain, another chain, a new chain id or benchmark id, or a funded key outside the testnet
+   deployer is still a loosening.
    **Bitwarden create-only (FM-13, DJ 24 Nov 2026):** a PR that lets code edit, overwrite or delete a Bitwarden
    secret, run any `bws` command besides `secret list`/`secret create`, call `bws` outside `pm/pm_secrets.py`, or
    reach another project is a loosening too: never merged by you. A PR that only tightens it may be merged.
