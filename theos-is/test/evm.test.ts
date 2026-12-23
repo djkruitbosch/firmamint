@@ -221,6 +221,19 @@ describe.skipIf(!ANVIL)("EvmAdapter on Anvil (31337)", () => {
     expect(await pub.getTransactionCount({ address: privateKeyToAccount(deployerKey).address })).toBe(before);
   });
 
+  // FM-51: the Arbitrum Sepolia funder, same caps as OP Sepolia.
+  it("the Arbitrum Sepolia funder refuses any chain but 421614 (here Anvil) before anything is signed; same caps as OP Sepolia", async () => {
+    const a = await import("../src/adapter/arbitrum-sepolia.js");
+    const o = await import("../src/adapter/op-sepolia.js");
+    expect([a.ARBITRUM_SEPOLIA_FUND_PER_KEY, a.ARBITRUM_SEPOLIA_MAX_PER_KEY, a.ARBITRUM_SEPOLIA_MAX_PER_RUN])
+      .toEqual([o.OP_SEPOLIA_FUND_PER_KEY, o.OP_SEPOLIA_MAX_PER_KEY, o.OP_SEPOLIA_MAX_PER_RUN]);
+    const pub = createTestClient({ mode: "anvil", chain: anvilChain, transport: http(rpcUrl) }).extend(publicActions);
+    const before = await pub.getTransactionCount({ address: privateKeyToAccount(deployerKey).address });
+    await expect(a.arbitrumSepoliaFunder(rpcUrl, deployerKey)).rejects.toThrow(/chain id 31337 is not 421614; refused, nothing sent/);
+    await expect(a.arbitrumSepoliaFunder(rpcUrl, "not-a-key")).rejects.toThrow(/value not shown/);
+    expect(await pub.getTransactionCount({ address: privateKeyToAccount(deployerKey).address })).toBe(before);
+  });
+
   it("a capped funder: once per key, refuses above the run cap before signing, records each tx", async () => {
     const { cappedFunder } = await import("../src/adapter/op-sepolia.js");
     const pub = createTestClient({ mode: "anvil", chain: anvilChain, transport: http(rpcUrl) }).extend(publicActions);

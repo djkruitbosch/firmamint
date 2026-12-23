@@ -21,6 +21,7 @@ contracts/broadcast/*/31337/
 contracts/broadcast/*/2151908/
 contracts/broadcast/*/412346/
 contracts/broadcast/*/11155420/
+contracts/broadcast/*/421614/
 # Node
 node_modules/
 theos-is/dist/
