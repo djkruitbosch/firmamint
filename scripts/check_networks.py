@@ -5,8 +5,12 @@ Fails when:
   1. deploy/networks.json lists a chain id that is not in ALLOWED_CHAIN_IDS, unless it is a workstream A local
      benchmark id (BENCHMARK_LOCAL_CHAIN_IDS) on an entry marked `"benchmarkOnly": true` with a `local:` rpc;
   2. any tracked file under contracts/, deploy/, devnet/, theos-is/ or .github/ names a known mainnet RPC host,
-     a refused public testnet RPC host, or a known mainnet / refused public testnet chain id in a chain-id setting;
-  3. its own self-test fails (fixtures with 421614, 43113 and 43114 must stay refused; FM-40).
+     or a known mainnet chain id in a chain-id setting;
+  3. its own self-test fails (fixtures with mainnet ids such as 1, 10, 42161, 42170 and 43114 must stay refused;
+     the public testnets 421614 and 43113 must pass; FM-40, FM-49).
+
+Arbitrum Sepolia (421614) and Avalanche Fuji (43113) are allowed testnets since FM-49 (DJ 2026-12-23, D-20261223-10,
+which lifts "OP Stack only", D-20261124-93). Before that they were refused as PUBLIC_TESTNET_REFUSED (FM-40).
 
 `--networks FILE` checks another networks.json (a fixture) instead of deploy/networks.json and skips the file scan.
 
@@ -29,6 +33,9 @@ ALLOWED_CHAIN_IDS = {
     # Local OP Stack devnet (FM-5, devnet/env.sh): kurtosis devnet ids, private to the enclave, never public.
     3151908: "local OP devnet L1 (kurtosis)",
     2151908: "local OP devnet L2 (kurtosis)",
+    # Public testnets of Arbitrum and Avalanche (FM-49; DJ 2026-12-23, D-20261223-10). Testnet faucets only, no value.
+    421614: "Arbitrum Sepolia",
+    43113: "Avalanche Fuji",
 }
 
 # Workstream A benchmarking only, local devnets only (FM-40; DJ 2026-11-28 via Noor, pm/orders/2026-11-29-QA1-QA2.md
@@ -40,13 +47,10 @@ BENCHMARK_LOCAL_CHAIN_IDS = {
     7311020: "Avalanche local Subnet-EVM L1 (local only, workstream A, DJ 2026-11-28)",
 }
 
-# Public testnets of other chains: refused (Q-A2 (a): local devnets only, no Arbitrum Sepolia, no Fuji).
-PUBLIC_TESTNET_REFUSED = {421614: "Arbitrum Sepolia", 43113: "Avalanche Fuji"}
-PUBLIC_TESTNET_HOSTS = [
-    "sepolia-rollup.arbitrum.io", "api.avax-test.network",
-    # provider hosts for the same public testnets (FM-40 review note N1, added by FM-41)
-    "arbitrum-sepolia.infura.io", "arb-sepolia.g.alchemy.com", "avalanche-fuji.infura.io", "avax-fuji.g.alchemy.com",
-]
+# Public testnets of other chains that are refused. Empty since FM-49 (Arbitrum Sepolia and Fuji moved to
+# ALLOWED_CHAIN_IDS, their RPC hosts are no longer refused). Kept so a later refusal has one place to go.
+PUBLIC_TESTNET_REFUSED = {}
+PUBLIC_TESTNET_HOSTS = []
 
 # Known production chains (never allowed). Used to flag chain-id settings in config files.
 MAINNET_CHAIN_IDS = {1, 10, 8453, 42161, 42170, 43114, 137, 56, 7777777, 480, 130, 57073, 1868, 34443}
@@ -111,10 +115,11 @@ def scan_text(f, text):
 
 
 def self_test():
-    """The refusals FM-40 must keep: 421614, 43113 and 43114 never pass; the local benchmark ids need their marks."""
+    """Mainnet ids (43114, 42161, 42170, 1, 10, ...) never pass; the FM-49 public testnets 421614 and 43113 pass;
+    the local benchmark ids need their marks."""
     problems = []
     local = {"rpc": "local: devnet/x.sh prints it", "benchmarkOnly": True}
-    for cid in (421614, 43113, 43114, 42161, 42170, 1, 10):
+    for cid in (43114, 42161, 42170, 1, 10, 8453):
         if not check_networks_json({"networks": {"x": dict(local, chainId=cid)}}, "fixture"):
             problems.append(f"networks fixture with chainId {cid} was not refused")
         if not scan_text("fixture", f'"chainId": {cid}'):
@@ -122,6 +127,16 @@ def self_test():
     for host in PUBLIC_TESTNET_HOSTS + MAINNET_HOSTS:
         if not scan_text("fixture", f"rpc = https://{host}/rpc"):
             problems.append(f"file fixture naming {host} was not refused")
+    for cid in (421614, 43113):
+        if cid not in ALLOWED_CHAIN_IDS or cid in MAINNET_CHAIN_IDS:
+            problems.append(f"public testnet {cid} is not on the allow-list (FM-49)")
+        if check_networks_json({"networks": {"x": {"chainId": cid, "rpc": "https://x"}}}, "fixture"):
+            problems.append(f"networks fixture with public testnet {cid} was refused (FM-49)")
+        if scan_text("fixture", f'"chainId": {cid}'):
+            problems.append(f"file fixture setting public testnet {cid} was refused (FM-49)")
+    for host in ("sepolia-rollup.arbitrum.io", "api.avax-test.network/ext/bc/C/rpc"):
+        if scan_text("fixture", f"rpc = https://{host}"):
+            problems.append(f"file fixture naming the public testnet host {host} was refused (FM-49)")
     for cid in BENCHMARK_LOCAL_CHAIN_IDS:
         if check_networks_json({"networks": {"x": dict(local, chainId=cid)}}, "fixture"):
             problems.append(f"local benchmark id {cid} with its marks was refused")

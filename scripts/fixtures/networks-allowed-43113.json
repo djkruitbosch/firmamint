@@ -1,0 +1,4 @@
+{
+  "_note": "FM-49 fixture (was refused under FM-40): Avalanche Fuji, an allowed testnet; must pass check_networks.py --networks",
+  "networks": { "fuji": { "chainId": 43113, "rpc": "https://api.avax-test.network/ext/bc/C/rpc" } }
+}

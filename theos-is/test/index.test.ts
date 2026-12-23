@@ -9,9 +9,11 @@ describe("labels and networks", () => {
   });
 
   it("allows only testnet chain ids", () => {
-    expect(ALLOWED_CHAIN_IDS).toEqual([31337, 11155111, 11155420, 3151908, 2151908]);
+    expect(ALLOWED_CHAIN_IDS).toEqual([31337, 11155111, 11155420, 3151908, 2151908, 421614, 43113]);
     expect(isAllowedChainId(11155420)).toBe(true);
-    expect(isAllowedChainId(10)).toBe(false);
+    expect(isAllowedChainId(421614)).toBe(true); // Arbitrum Sepolia (FM-49)
+    expect(isAllowedChainId(43113)).toBe(true); // Avalanche Fuji (FM-49)
+    for (const id of [1, 10, 8453, 42161, 42170, 43114]) expect(isAllowedChainId(id)).toBe(false);
   });
 });
 
