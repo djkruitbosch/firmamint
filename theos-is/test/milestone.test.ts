@@ -195,6 +195,7 @@ describe("npm run milestone on LocalAdapter (FM-22)", () => {
     const evm = (chain_id: number) => ({ adapter: "evm", chain_id }) as unknown as MilestoneResults;
     expect(runLabel(evm(421614))).toBe("Arbitrum Sepolia (EvmAdapter)");
     expect(runLabel(evm(11155420))).toBe("OP Sepolia (EvmAdapter)");
-    expect(runLabel(evm(43113))).toBe("chain 43113 (EvmAdapter)");
+    expect(runLabel(evm(43113))).toBe("Avalanche Fuji (EvmAdapter)"); // FM-52
+    expect(runLabel(evm(43114))).toBe("chain 43114 (EvmAdapter)");
   });
 });
