@@ -1,0 +1,4 @@
+{
+  "_note": "FM-49 fixture (was refused under FM-40): Arbitrum Sepolia, an allowed testnet; must pass check_networks.py --networks",
+  "networks": { "arbitrum-sepolia": { "chainId": 421614, "rpc": "https://sepolia-rollup.arbitrum.io/rpc" } }
+}
