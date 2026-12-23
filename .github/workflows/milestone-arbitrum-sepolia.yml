@@ -1,0 +1,111 @@
+name: milestone-arbitrum-sepolia
+# FM-51: the same contracts and milestone harness as on OP Sepolia (milestone-op-sepolia.yml), on Arbitrum Sepolia
+# (421614) ONLY, an allowed testnet since FM-49. Testnet only, no value, SIMULATED / PROTOTYPE.
+# A run is requested only by a PR that ADDS a non-comment line to deploy/milestone-arbitrum-sepolia.run (job
+# `changes`); a change to this workflow or the scripts alone starts the workflow but requests no run. No
+# workflow_dispatch: agents never dispatch a run (CLAUDE.md).
+# One job, in order: (1) deploy/testnet.sh with FM_CHAIN_ID=421614 deploys InstanceRegistry + AuditAnchor, or skips
+# when deploy/arbitrum-sepolia.json is live with this build's bytecode; (2) deploy/milestone-arbitrum-sepolia.sh runs
+# the milestone against that pair. The testnet-only deployer key (FM_TESTNET_DEPLOYER_KEY in the GitHub environment
+# `testnet`, deployment branch dev only) is used through an env var in those two steps only and never printed; the
+# fresh throwaway keys live in the run's memory only, 0.001 each, at most 0.002 per key and 0.01 per run (the OP
+# Sepolia caps). E5 publication (L1 batch inclusion) is OP Stack only and is not measured here. The results (ids,
+# hashes, addresses, tx links) go to the job summary and the artifact `milestone-arbitrum-sepolia`; a dev PR records
+# deploy/arbitrum-sepolia.json, a reviewer PR records the results.
+on:
+  push:
+    branches: [dev]
+    paths:
+      - "deploy/milestone-arbitrum-sepolia.sh"
+      - "deploy/milestone-arbitrum-sepolia.run"
+      - ".github/workflows/milestone-arbitrum-sepolia.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  # Same deployer key as the OP Sepolia jobs, but its own chain and nonce sequence: its own group.
+  group: milestone-arbitrum-sepolia
+  cancel-in-progress: false
+
+jobs:
+  changes:
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      milestone: ${{ steps.f.outputs.milestone }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 2 } # HEAD^1 = dev before the (squash) merge
+      - id: f
+        # Only HEAD^1..HEAD is diffed (dev takes squash merges only). A commit without a parent requests no run.
+        run: |
+          if ! git rev-parse -q --verify HEAD^1 >/dev/null; then
+            echo "  first commit (no parent): no run requested"; exit 0
+          fi
+          added="$(git diff -U0 HEAD^1 HEAD -- deploy/milestone-arbitrum-sepolia.run | grep -E '^\+[^+#[:space:]]' || true)"
+          echo "$added" | sed 's/^/  /'
+          if [ -n "$added" ]; then
+            echo "milestone=true" >> "$GITHUB_OUTPUT"; echo "Arbitrum Sepolia milestone requested"
+          else
+            echo "no request line added: no run"
+          fi
+
+  arbitrum-sepolia:
+    needs: changes
+    if: github.ref == 'refs/heads/dev' && needs.changes.outputs.milestone == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: testnet
+    env:
+      FM_RPC: ${{ secrets.FM_RPC_ARBITRUM_SEPOLIA || 'https://sepolia-rollup.arbitrum.io/rpc' }}
+      FM_DEPLOYER: "0xF986CFeF3Df780E7aE81DEFD6C355AB7814B7A5f" # public testnet-only deployer (FM-5), same key as OP Sepolia
+      NODE_OPTIONS: --max-old-space-size=2048
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: recursive }
+      - uses: foundry-rs/foundry-toolchain@v1
+        with: { version: v1.7.1 } # bump together with scripts/install-foundry.sh
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - name: Allow-list check
+        run: python3 scripts/check_networks.py
+      - name: Build and test contracts
+        working-directory: contracts
+        run: |
+          forge build
+          forge test --jobs 2
+      - name: Deploy to Arbitrum Sepolia (or skip if unchanged)
+        env:
+          FM_CHAIN_ID: "421614"
+          FM_DEPLOYER_KEY: ${{ secrets.FM_TESTNET_DEPLOYER_KEY }}
+        run: bash deploy/testnet.sh
+      - name: Install theos-is
+        working-directory: theos-is
+        run: npm ci
+      - name: Milestone on Arbitrum Sepolia
+        env:
+          FM_FUNDER_KEY: ${{ secrets.FM_TESTNET_DEPLOYER_KEY }}
+        run: bash deploy/milestone-arbitrum-sepolia.sh
+      - name: Deploy summary
+        if: always()
+        run: |
+          if [ -f deploy/arbitrum-sepolia.json ]; then
+            {
+              echo "### Arbitrum Sepolia deploy (SIMULATED / PROTOTYPE, testnet only)"
+              echo '```json'
+              cat deploy/arbitrum-sepolia.json
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: milestone-arbitrum-sepolia
+          path: |
+            theos-is/.work-milestone-results/
+            deploy/arbitrum-sepolia.json
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 90

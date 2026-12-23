@@ -23,6 +23,7 @@ export {
   OP_SEPOLIA_CHAIN_ID, OP_SEPOLIA_FUND_PER_KEY, OP_SEPOLIA_MAX_PER_KEY, OP_SEPOLIA_MAX_PER_RUN, cappedFunder, opSepoliaFunder,
   type CappedFunder, type Funding,
 } from "./adapter/op-sepolia.js";
+export { ARBITRUM_SEPOLIA_CHAIN_ID, arbitrumSepoliaFunder } from "./adapter/arbitrum-sepolia.js";
 export { findPlain, latestBlock, plainHex, scanRun, type ChainScan, type ScannedEvent } from "./adapter/chain-scan.js";
 export * from "./instance.js";
 export * from "./agent.js";

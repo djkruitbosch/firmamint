@@ -1,25 +1,34 @@
 #!/usr/bin/env bash
-# Deploy the FM-4 contracts (InstanceRegistry + AuditAnchor) to OP Sepolia (FM-5 part b). Testnet only, no value.
-# Run by .github/workflows/deploy-testnet.yml after a merge into dev; never by hand from a routine (CLAUDE.md).
+# Deploy the FM-4 contracts (InstanceRegistry + AuditAnchor) to OP Sepolia (FM-5 part b) or, with FM_CHAIN_ID=421614,
+# to Arbitrum Sepolia (FM-51). Testnet only, no value. Run by .github/workflows/deploy-testnet.yml (OP Sepolia) and
+# milestone-arbitrum-sepolia.yml (Arbitrum Sepolia) after a merge into dev; never by hand from a routine (CLAUDE.md).
 #
 #   FM_RPC=<OP Sepolia RPC> FM_DEPLOYER=<its public address> FM_DEPLOYER_KEY=<testnet-only key, env only> \
 #     bash deploy/testnet.sh
 #   Dry run on a local Anvil (public dev account 1):  anvil &  then  FM_RPC=http://127.0.0.1:8545 FM_CHAIN_ID=31337 \
 #     FM_DEPLOYER=<Anvil account 1> FM_DEPLOYER_KEY=<its public dev key> bash deploy/testnet.sh
 #
-# Fails closed: only OP Sepolia (11155420) is a deploy target; 31337 (Anvil) is allowed as a dry run and writes
-# nothing. The RPC's own chain id must match. The key is read from the env var only; it is never printed, written to
-# a file or put on a command line. Writes deploy/op-sepolia.json (addresses, deployer address, tx hashes: public).
-# Skips (exit 0, nothing deployed) when the pair recorded in deploy/op-sepolia.json is live with this build's exact
-# runtime bytecode, so a change to this script or the workflow alone does not deploy a second pair (FM-5 follow-up).
+# Fails closed: only OP Sepolia (11155420) and Arbitrum Sepolia (421614) are deploy targets; 31337 (Anvil) is allowed
+# as a dry run and writes nothing. The RPC's own chain id must match. The key is read from the env var only; it is
+# never printed, written to a file or put on a command line. Writes deploy/op-sepolia.json or
+# deploy/arbitrum-sepolia.json (addresses, deployer address, tx hashes: public). Skips (exit 0, nothing deployed) when
+# the pair recorded in that file is live with this build's exact runtime bytecode, so a change to this script or the workflow alone does not deploy a second pair (FM-5 follow-up).
 set -euo pipefail
 
 OP_SEPOLIA=11155420
+ARB_SEPOLIA=421614
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RPC="${FM_RPC:-}"
 WANT="${FM_CHAIN_ID:-$OP_SEPOLIA}"
 
-case "$WANT" in "$OP_SEPOLIA" | 31337) ;; *) echo "testnet deploy: chain $WANT is not OP Sepolia; refusing" >&2; exit 1 ;; esac
+case "$WANT" in
+  "$OP_SEPOLIA") NAME="OP Sepolia"; JSON="$REPO_DIR/deploy/op-sepolia.json"; EXPLORER="https://sepolia-optimism.etherscan.io/address/"
+    NOTE="OP Sepolia testnet (FM-5 part b), SIMULATED / PROTOTYPE, no value. Written by deploy/testnet.sh in .github/workflows/deploy-testnet.yml; a dev PR records it in git." ;;
+  "$ARB_SEPOLIA") NAME="Arbitrum Sepolia"; JSON="$REPO_DIR/deploy/arbitrum-sepolia.json"; EXPLORER="https://sepolia.arbiscan.io/address/"
+    NOTE="Arbitrum Sepolia testnet (FM-51), SIMULATED / PROTOTYPE, no value. Written by deploy/testnet.sh in .github/workflows/milestone-arbitrum-sepolia.yml; a dev PR records it in git." ;;
+  31337) NAME="Anvil (dry run)"; JSON="" ;;
+  *) echo "testnet deploy: chain $WANT is not OP Sepolia or Arbitrum Sepolia; refusing" >&2; exit 1 ;;
+esac
 [ -n "$RPC" ] || { echo "testnet deploy: FM_RPC is not set" >&2; exit 1; }
 [ -n "${FM_DEPLOYER_KEY:-}" ] || { echo "testnet deploy: FM_DEPLOYER_KEY is not set (GitHub environment testnet)" >&2; exit 1; }
 got="$(cast chain-id --rpc-url "$RPC")" || { echo "testnet deploy: no answer from the RPC" >&2; exit 1; }
@@ -49,12 +58,13 @@ code_at() {
   echo "$code"
 }
 
-# True if the contracts recorded in deploy/op-sepolia.json are live and their runtime code equals this build's
-# (AuditAnchor's one immutable, `registry`, is masked back to zeros, as in forge's deployedBytecode). Then nothing
-# changed and a new pair would only burn testnet ETH, so the run skips and keeps the recorded json.
+# True if the contracts recorded in $JSON (deploy/op-sepolia.json or deploy/arbitrum-sepolia.json) are live and their
+# runtime code equals this build's (AuditAnchor's one immutable, `registry`, is masked back to zeros, as in forge's
+# deployedBytecode). Then nothing changed and a new pair would only burn testnet ETH, so the run skips and keeps the
+# recorded json.
 recorded_matches_build() {
-  local json="$REPO_DIR/deploy/op-sepolia.json" reg aud want have word
-  [ -f "$json" ] || return 1
+  local json="$JSON" reg aud want have word
+  [ -n "$json" ] && [ -f "$json" ] || return 1
   [ "$(jq -r '.chainId' "$json")" = "$WANT" ] || return 1
   reg="$(jq -r '.contracts.InstanceRegistry // empty' "$json" | lower)"
   aud="$(jq -r '.contracts.AuditAnchor // empty' "$json" | lower)"
@@ -71,8 +81,8 @@ recorded_matches_build() {
   [ "$(cast call --rpc-url "$RPC" "$aud" "registry()(address)" | lower)" = "$reg" ]
 }
 
-if [ "$WANT" = "$OP_SEPOLIA" ] && recorded_matches_build; then
-  echo "testnet deploy: deploy/op-sepolia.json already matches this build's bytecode on chain $WANT; nothing deployed"
+if [ -n "$JSON" ] && recorded_matches_build; then
+  echo "testnet deploy: deploy/$(basename "$JSON") already matches this build's bytecode on chain $WANT; nothing deployed"
   exit 0
 fi
 
@@ -92,16 +102,16 @@ txs="[]"
 [ -f "$run_json" ] && txs="$(jq -c '[.receipts[] | .transactionHash]' "$run_json")"
 block="$(cast block-number --rpc-url "$RPC")"
 
-if [ "$WANT" = "$OP_SEPOLIA" ]; then
-  out_file="$REPO_DIR/deploy/op-sepolia.json"
-  jq -n --arg note "OP Sepolia testnet (FM-5 part b), SIMULATED / PROTOTYPE, no value. Written by deploy/testnet.sh in .github/workflows/deploy-testnet.yml; a dev PR records it in git." \
+if [ -n "$JSON" ]; then
+  out_file="$JSON"
+  jq -n --arg note "$NOTE" \
     --argjson chainId "$WANT" --arg deployer "$DEPLOYER" --arg registry "$REGISTRY" --arg audit "$AUDIT" \
     --argjson txs "$txs" --argjson block "$block" --arg commit "${GITHUB_SHA:-$(git -C "$REPO_DIR" rev-parse HEAD)}" \
-    --arg explorer "https://sepolia-optimism.etherscan.io/address/" \
+    --arg explorer "$EXPLORER" \
     '{_note: $note, chainId: $chainId, deployer: $deployer, commit: $commit, blockNumber: $block,
       contracts: {InstanceRegistry: $registry, AuditAnchor: $audit}, transactions: $txs,
       explorer: {InstanceRegistry: ($explorer + $registry), AuditAnchor: ($explorer + $audit)}}' >"$out_file"
-  echo "wrote deploy/op-sepolia.json"
+  echo "wrote deploy/$(basename "$JSON") ($NAME)"
 else
-  echo "dry run on chain $WANT: deploy/op-sepolia.json not written"
+  echo "dry run on chain $WANT: no deploy json written"
 fi

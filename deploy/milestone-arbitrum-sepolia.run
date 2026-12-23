@@ -1,0 +1,5 @@
+# FM-51: a line added to this file (not a comment), merged into dev, runs .github/workflows/milestone-arbitrum-sepolia.yml
+# once: deploy the contracts to Arbitrum Sepolia (421614) if deploy/arbitrum-sepolia.json does not match this build,
+# then the milestone there (at most 0.01 Arbitrum Sepolia ETH per run, same caps as OP Sepolia). Testnet only, no value.
+# The deployer needs Arbitrum Sepolia test ETH first (DJ's step). Add one line per requested run, e.g.
+# "YYYY-MM-DD FM-<n> <why>". This file holds no request yet: merging it runs nothing.

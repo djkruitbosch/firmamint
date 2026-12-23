@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:f
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
-  LOCAL_ANCHOR_OWNER, LocalAdapter, MILESTONE_CRITERIA, killSwitchOf, MILESTONE_SCHEMA_ID, compareRuns, gatedChain, headline, main, runMilestone, runOnLocal,
+  LOCAL_ANCHOR_OWNER, LocalAdapter, MILESTONE_CRITERIA, killSwitchOf, MILESTONE_SCHEMA_ID, compareRuns, gatedChain, headline, main, runLabel, runMilestone, runOnLocal,
   summaryLines,
   type MilestoneResults,
 } from "../src/index.js";
@@ -190,4 +190,11 @@ describe("npm run milestone on LocalAdapter (FM-22)", () => {
     expect(await main({ FM_MILESTONE_ROOT: THEOS, FM_RPC: "http://127.0.0.1:9" }, (l) => out.push(l))).toBe(2);
     expect(out.join("\n")).toMatch(/needs FM_REGISTRY and FM_ANCHOR/);
   }, 60_000);
+
+  it("runLabel names each chain's run block (FM-51: Arbitrum Sepolia 421614)", () => {
+    const evm = (chain_id: number) => ({ adapter: "evm", chain_id }) as unknown as MilestoneResults;
+    expect(runLabel(evm(421614))).toBe("Arbitrum Sepolia (EvmAdapter)");
+    expect(runLabel(evm(11155420))).toBe("OP Sepolia (EvmAdapter)");
+    expect(runLabel(evm(43113))).toBe("chain 43113 (EvmAdapter)");
+  });
 });

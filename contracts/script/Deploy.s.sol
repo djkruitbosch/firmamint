@@ -13,8 +13,9 @@ contract Deploy is Script {
     error WrongDeployer(address expected);
 
     function allowedChain(uint256 id) public pure returns (bool) {
-        // Anvil, Sepolia, OP Sepolia, local OP devnet L2 (devnet/env.sh). Keep in step with scripts/check_networks.py.
-        return id == 31337 || id == 11155111 || id == 11155420 || id == 2151908;
+        // Anvil, Sepolia, OP Sepolia, local OP devnet L2 (devnet/env.sh), Arbitrum Sepolia (FM-51). Keep in step with
+        // scripts/check_networks.py.
+        return id == 31337 || id == 11155111 || id == 11155420 || id == 2151908 || id == 421614;
     }
 
     function run() external returns (InstanceRegistry registry, AuditAnchor anchor) {
