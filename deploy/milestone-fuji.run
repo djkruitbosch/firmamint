@@ -1,0 +1,5 @@
+# FM-52: a line added to this file (not a comment), merged into dev, runs .github/workflows/milestone-fuji.yml
+# once: deploy the contracts to Avalanche Fuji (43113) if deploy/fuji.json does not match this build,
+# then the milestone there (at most 0.01 Fuji test AVAX per run, same caps as OP Sepolia). Testnet only, no value.
+# The deployer needs Fuji test AVAX first (DJ's step). Add one line per requested run, e.g.
+# "YYYY-MM-DD FM-<n> <why>". This file holds no request yet: merging it runs nothing.

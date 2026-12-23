@@ -234,6 +234,19 @@ describe.skipIf(!ANVIL)("EvmAdapter on Anvil (31337)", () => {
     expect(await pub.getTransactionCount({ address: privateKeyToAccount(deployerKey).address })).toBe(before);
   });
 
+  // FM-52: the Fuji funder, same caps as OP Sepolia.
+  it("the Fuji funder refuses any chain but 43113 (here Anvil) before anything is signed; same caps as OP Sepolia", async () => {
+    const f = await import("../src/adapter/fuji.js");
+    const o = await import("../src/adapter/op-sepolia.js");
+    expect([f.FUJI_FUND_PER_KEY, f.FUJI_MAX_PER_KEY, f.FUJI_MAX_PER_RUN])
+      .toEqual([o.OP_SEPOLIA_FUND_PER_KEY, o.OP_SEPOLIA_MAX_PER_KEY, o.OP_SEPOLIA_MAX_PER_RUN]);
+    const pub = createTestClient({ mode: "anvil", chain: anvilChain, transport: http(rpcUrl) }).extend(publicActions);
+    const before = await pub.getTransactionCount({ address: privateKeyToAccount(deployerKey).address });
+    await expect(f.fujiFunder(rpcUrl, deployerKey)).rejects.toThrow(/chain id 31337 is not 43113; refused, nothing sent/);
+    await expect(f.fujiFunder(rpcUrl, "not-a-key")).rejects.toThrow(/value not shown/);
+    expect(await pub.getTransactionCount({ address: privateKeyToAccount(deployerKey).address })).toBe(before);
+  });
+
   it("a capped funder: once per key, refuses above the run cap before signing, records each tx", async () => {
     const { cappedFunder } = await import("../src/adapter/op-sepolia.js");
     const pub = createTestClient({ mode: "anvil", chain: anvilChain, transport: http(rpcUrl) }).extend(publicActions);

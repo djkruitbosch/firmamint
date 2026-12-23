@@ -45,6 +45,7 @@ import { anvilFunder, ANVIL_CHAIN_ID } from "./adapter/anvil.js";
 import { devnetFunder, DEVNET_L2_CHAIN_ID } from "./adapter/devnet.js";
 import { opSepoliaFunder, OP_SEPOLIA_CHAIN_ID, type Funding } from "./adapter/op-sepolia.js";
 import { arbitrumSepoliaFunder, ARBITRUM_SEPOLIA_CHAIN_ID } from "./adapter/arbitrum-sepolia.js";
+import { fujiFunder, FUJI_CHAIN_ID } from "./adapter/fuji.js";
 import { latestBlock, scanRun, type ChainScan } from "./adapter/chain-scan.js";
 import { rpcGate } from "./adapter/rpc-gate.js";
 import { newEvmSession, rateLimiter, rpcChainId, type EvmSession } from "./adapter/transport.js";
@@ -893,6 +894,7 @@ export function runLabel(r: MilestoneResults): string {
   if (r.adapter === "local") return "E10 reference (LocalAdapter, in memory)";
   if (r.chain_id === OP_SEPOLIA_CHAIN_ID) return "OP Sepolia (EvmAdapter)";
   if (r.chain_id === ARBITRUM_SEPOLIA_CHAIN_ID) return "Arbitrum Sepolia (EvmAdapter)";
+  if (r.chain_id === FUJI_CHAIN_ID) return "Avalanche Fuji (EvmAdapter)";
   if (r.chain_id === DEVNET_L2_CHAIN_ID) return "local OP devnet (EvmAdapter)";
   if (r.chain_id === ANVIL_CHAIN_ID) return "Anvil (EvmAdapter)";
   return `chain ${r.chain_id} (EvmAdapter)`;
@@ -953,16 +955,19 @@ export async function main(env: NodeJS.ProcessEnv = process.env, out: (line: str
     let fundings: () => { list: Funding[]; wei: bigint } = () => ({ list: [], wei: 0n });
     // FM-51: Arbitrum Sepolia (421614) is run like OP Sepolia: the testnet-only deployer funds the fresh keys within
     // the same caps and owns the contracts (E9 level 2). E5 publication is OP Stack only, so it is not measured there.
-    const publicTestnet = probe.chainId === OP_SEPOLIA_CHAIN_ID || probe.chainId === ARBITRUM_SEPOLIA_CHAIN_ID;
+    // FM-52: Avalanche Fuji (43113) the same way, in Fuji test AVAX; E5 publication is not measured there either.
+    const publicTestnet = probe.chainId === OP_SEPOLIA_CHAIN_ID || probe.chainId === ARBITRUM_SEPOLIA_CHAIN_ID
+      || probe.chainId === FUJI_CHAIN_ID;
     if (isAllowedChainId(probe.chainId) && publicTestnet) {
-      const name = probe.chainId === OP_SEPOLIA_CHAIN_ID ? "OP Sepolia" : "Arbitrum Sepolia";
+      const name = probe.chainId === OP_SEPOLIA_CHAIN_ID ? "OP Sepolia"
+        : probe.chainId === ARBITRUM_SEPOLIA_CHAIN_ID ? "Arbitrum Sepolia" : "Avalanche Fuji";
       if (!env.FM_FUNDER_KEY) {
         out(`milestone: ${name} needs FM_FUNDER_KEY (the testnet-only deployer, from the \`testnet\` environment; value never shown)`);
         return 2;
       }
-      const f = probe.chainId === OP_SEPOLIA_CHAIN_ID
-        ? await opSepoliaFunder(rpcUrl, env.FM_FUNDER_KEY)
-        : await arbitrumSepoliaFunder(rpcUrl, env.FM_FUNDER_KEY);
+      const f = probe.chainId === OP_SEPOLIA_CHAIN_ID ? await opSepoliaFunder(rpcUrl, env.FM_FUNDER_KEY)
+        : probe.chainId === ARBITRUM_SEPOLIA_CHAIN_ID ? await arbitrumSepoliaFunder(rpcUrl, env.FM_FUNDER_KEY)
+        : await fujiFunder(rpcUrl, env.FM_FUNDER_KEY);
       fund = (a) => f.fund(a);
       fundings = () => ({ list: [...f.fundings], wei: f.total() });
       ownerKey = env.FM_FUNDER_KEY;
@@ -976,7 +981,7 @@ export async function main(env: NodeJS.ProcessEnv = process.env, out: (line: str
       if (k.senders()[0] === await k.anchorOwner()) ownerKey = env.FM_FUNDER_KEY;
     } else if (!isAllowedChainId(probe.chainId) || probe.chainId !== ANVIL_CHAIN_ID) {
       out(`milestone: chain ${probe.chainId}: fresh keys get test ether only on a local Anvil (31337), the local OP `
-        + "devnet L2 (2151908), OP Sepolia (11155420) or Arbitrum Sepolia (421614). Refused, nothing sent.");
+        + "devnet L2 (2151908), OP Sepolia (11155420), Arbitrum Sepolia (421614) or Avalanche Fuji (43113). Refused, nothing sent.");
       return 2;
     }
     const startBlock = await latestBlock(rpcUrl);
@@ -987,7 +992,7 @@ export async function main(env: NodeJS.ProcessEnv = process.env, out: (line: str
     const polling = publicTestnet ? 1_000 : 100;
     // FM-32: the public OP Sepolia RPC rate-limits; every request of the run (all adapters) is spaced to at most
     // FM_RPC_MAX_RPS per second there (default 5). Other chains: no cap unless FM_RPC_MAX_RPS is set.
-    // FM-51: the public Arbitrum Sepolia RPC gets the same cap.
+    // FM-51 / FM-52: the public Arbitrum Sepolia and Fuji RPCs get the same cap.
     const maxRps = env.FM_RPC_MAX_RPS ? Number(env.FM_RPC_MAX_RPS) : publicTestnet ? 5 : undefined;
     if (maxRps !== undefined && !(maxRps > 0)) {
       out("milestone: FM_RPC_MAX_RPS must be a number above 0");
@@ -1000,8 +1005,9 @@ export async function main(env: NodeJS.ProcessEnv = process.env, out: (line: str
     // anchor by several Sepolia batcher posts, so the wait is longer.
     let l1Inclusion: EvmRunOptions["l1Inclusion"];
     const l1Urls = [env.FM_L1_RPC, env.FM_OP_NODE_RPC, env.FM_BEACON].filter((x): x is string => !!x);
-    if ((env.FM_L1_RPC || env.FM_OP_NODE_RPC) && probe.chainId === ARBITRUM_SEPOLIA_CHAIN_ID) {
-      out("milestone: E5 publication (L1 batch inclusion) is OP Stack only; unset FM_L1_RPC / FM_OP_NODE_RPC on Arbitrum Sepolia");
+    if ((env.FM_L1_RPC || env.FM_OP_NODE_RPC) && (probe.chainId === ARBITRUM_SEPOLIA_CHAIN_ID || probe.chainId === FUJI_CHAIN_ID)) {
+      const where = probe.chainId === FUJI_CHAIN_ID ? "Avalanche Fuji" : "Arbitrum Sepolia";
+      out(`milestone: E5 publication (L1 batch inclusion) is OP Stack only; unset FM_L1_RPC / FM_OP_NODE_RPC on ${where}`);
       return 2;
     }
     if (env.FM_L1_RPC || env.FM_OP_NODE_RPC) {

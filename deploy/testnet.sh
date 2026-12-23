@@ -1,22 +1,25 @@
 #!/usr/bin/env bash
-# Deploy the FM-4 contracts (InstanceRegistry + AuditAnchor) to OP Sepolia (FM-5 part b) or, with FM_CHAIN_ID=421614,
-# to Arbitrum Sepolia (FM-51). Testnet only, no value. Run by .github/workflows/deploy-testnet.yml (OP Sepolia) and
-# milestone-arbitrum-sepolia.yml (Arbitrum Sepolia) after a merge into dev; never by hand from a routine (CLAUDE.md).
+# Deploy the FM-4 contracts (InstanceRegistry + AuditAnchor) to OP Sepolia (FM-5 part b), with FM_CHAIN_ID=421614
+# to Arbitrum Sepolia (FM-51), or with FM_CHAIN_ID=43113 to Avalanche Fuji (FM-52). Testnet only, no value. Run by
+# .github/workflows/deploy-testnet.yml (OP Sepolia), milestone-arbitrum-sepolia.yml (Arbitrum Sepolia) and
+# milestone-fuji.yml (Fuji) after a merge into dev; never by hand from a routine (CLAUDE.md).
 #
 #   FM_RPC=<OP Sepolia RPC> FM_DEPLOYER=<its public address> FM_DEPLOYER_KEY=<testnet-only key, env only> \
 #     bash deploy/testnet.sh
 #   Dry run on a local Anvil (public dev account 1):  anvil &  then  FM_RPC=http://127.0.0.1:8545 FM_CHAIN_ID=31337 \
 #     FM_DEPLOYER=<Anvil account 1> FM_DEPLOYER_KEY=<its public dev key> bash deploy/testnet.sh
 #
-# Fails closed: only OP Sepolia (11155420) and Arbitrum Sepolia (421614) are deploy targets; 31337 (Anvil) is allowed
-# as a dry run and writes nothing. The RPC's own chain id must match. The key is read from the env var only; it is
-# never printed, written to a file or put on a command line. Writes deploy/op-sepolia.json or
-# deploy/arbitrum-sepolia.json (addresses, deployer address, tx hashes: public). Skips (exit 0, nothing deployed) when
-# the pair recorded in that file is live with this build's exact runtime bytecode, so a change to this script or the workflow alone does not deploy a second pair (FM-5 follow-up).
+# Fails closed: only OP Sepolia (11155420), Arbitrum Sepolia (421614) and Avalanche Fuji (43113) are deploy targets;
+# 31337 (Anvil) is allowed as a dry run and writes nothing. The RPC's own chain id must match. The key is read from the
+# env var only; it is never printed, written to a file or put on a command line. Writes deploy/op-sepolia.json,
+# deploy/arbitrum-sepolia.json or deploy/fuji.json (addresses, deployer address, tx hashes: public). Skips (exit 0,
+# nothing deployed) when the pair recorded in that file is live with this build's exact runtime bytecode, so a change
+# to this script or the workflow alone does not deploy a second pair (FM-5 follow-up).
 set -euo pipefail
 
 OP_SEPOLIA=11155420
 ARB_SEPOLIA=421614
+FUJI=43113
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RPC="${FM_RPC:-}"
 WANT="${FM_CHAIN_ID:-$OP_SEPOLIA}"
@@ -26,8 +29,10 @@ case "$WANT" in
     NOTE="OP Sepolia testnet (FM-5 part b), SIMULATED / PROTOTYPE, no value. Written by deploy/testnet.sh in .github/workflows/deploy-testnet.yml; a dev PR records it in git." ;;
   "$ARB_SEPOLIA") NAME="Arbitrum Sepolia"; JSON="$REPO_DIR/deploy/arbitrum-sepolia.json"; EXPLORER="https://sepolia.arbiscan.io/address/"
     NOTE="Arbitrum Sepolia testnet (FM-51), SIMULATED / PROTOTYPE, no value. Written by deploy/testnet.sh in .github/workflows/milestone-arbitrum-sepolia.yml; a dev PR records it in git." ;;
+  "$FUJI") NAME="Avalanche Fuji"; JSON="$REPO_DIR/deploy/fuji.json"; EXPLORER="https://testnet.snowtrace.io/address/"
+    NOTE="Avalanche Fuji testnet (FM-52), SIMULATED / PROTOTYPE, no value. Written by deploy/testnet.sh in .github/workflows/milestone-fuji.yml; a dev PR records it in git." ;;
   31337) NAME="Anvil (dry run)"; JSON="" ;;
-  *) echo "testnet deploy: chain $WANT is not OP Sepolia or Arbitrum Sepolia; refusing" >&2; exit 1 ;;
+  *) echo "testnet deploy: chain $WANT is not OP Sepolia, Arbitrum Sepolia or Avalanche Fuji; refusing" >&2; exit 1 ;;
 esac
 [ -n "$RPC" ] || { echo "testnet deploy: FM_RPC is not set" >&2; exit 1; }
 [ -n "${FM_DEPLOYER_KEY:-}" ] || { echo "testnet deploy: FM_DEPLOYER_KEY is not set (GitHub environment testnet)" >&2; exit 1; }
@@ -40,8 +45,8 @@ DEPLOYER="${FM_DEPLOYER:-}"
 [[ "$DEPLOYER" =~ ^0x[0-9a-fA-F]{40}$ ]] || { echo "testnet deploy: FM_DEPLOYER (public address) is not set" >&2; exit 1; }
 export FM_DEPLOYER="$DEPLOYER"
 balance="$(cast balance --rpc-url "$RPC" "$DEPLOYER")"
-[ "$balance" != "0" ] || { echo "testnet deploy: deployer $DEPLOYER has no testnet ETH on chain $WANT" >&2; exit 1; }
-echo "deployer $DEPLOYER, balance $(cast from-wei "$balance") ETH (chain $WANT)"
+[ "$balance" != "0" ] || { echo "testnet deploy: deployer $DEPLOYER has no testnet funds on chain $WANT" >&2; exit 1; }
+echo "deployer $DEPLOYER, balance $(cast from-wei "$balance") (native testnet coin, chain $WANT)"
 
 cd "$REPO_DIR/contracts"
 lower() { tr 'A-F' 'a-f'; }
@@ -58,7 +63,7 @@ code_at() {
   echo "$code"
 }
 
-# True if the contracts recorded in $JSON (deploy/op-sepolia.json or deploy/arbitrum-sepolia.json) are live and their
+# True if the contracts recorded in $JSON (deploy/op-sepolia.json, arbitrum-sepolia.json or fuji.json) are live and their
 # runtime code equals this build's (AuditAnchor's one immutable, `registry`, is masked back to zeros, as in forge's
 # deployedBytecode). Then nothing changed and a new pair would only burn testnet ETH, so the run skips and keeps the
 # recorded json.

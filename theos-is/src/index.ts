@@ -24,6 +24,7 @@ export {
   type CappedFunder, type Funding,
 } from "./adapter/op-sepolia.js";
 export { ARBITRUM_SEPOLIA_CHAIN_ID, arbitrumSepoliaFunder } from "./adapter/arbitrum-sepolia.js";
+export { FUJI_CHAIN_ID, fujiFunder } from "./adapter/fuji.js";
 export { findPlain, latestBlock, plainHex, scanRun, type ChainScan, type ScannedEvent } from "./adapter/chain-scan.js";
 export * from "./instance.js";
 export * from "./agent.js";
